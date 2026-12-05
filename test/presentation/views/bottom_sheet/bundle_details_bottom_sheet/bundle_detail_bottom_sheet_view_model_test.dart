@@ -15,7 +15,9 @@ import "package:esim_open_source/presentation/enums/login_type.dart";
 import "package:esim_open_source/presentation/enums/payment_type.dart";
 import "package:esim_open_source/presentation/reactive_service/user_authentication_service.dart";
 import "package:esim_open_source/presentation/setup_bottom_sheet_ui.dart";
+import "package:esim_open_source/presentation/shared/in_app_redirection_heper.dart";
 import "package:esim_open_source/presentation/views/bottom_sheet/bundle_details_bottom_sheet/bundle_detail_bottom_sheet_view_model.dart";
+import "package:esim_open_source/presentation/views/pre_sign_in/login_view/login_view.dart";
 import "package:flutter/material.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:mockito/mockito.dart";
@@ -599,6 +601,30 @@ Future<void> main() async {
       final bool isEnabled = viewModel.isPromoCodeEnabled;
       expect(isEnabled,
           equals(AppEnvironment.appEnvironmentHelper.enablePromoCode));
+    });
+
+    test("promoLoginTapped opens login with a redirection back to the plan",
+        () async {
+      final BundleResponseModel testBundle =
+          BundleResponseModel(bundleCode: "CODE123", displayTitle: "Plan");
+      viewModel
+        ..bundle = testBundle
+        ..region = null
+        ..countriesList = <CountriesRequestModel>[];
+
+      await viewModel.promoLoginTapped();
+
+      final InAppRedirection? redirection = verify(
+        mockNavigationService.navigateTo(
+          LoginView.routeName,
+          arguments: captureAnyNamed("arguments"),
+        ),
+      ).captured.single as InAppRedirection?;
+      expect(redirection, isA<PurchaseRedirection>());
+      expect(
+        (redirection! as PurchaseRedirection).data.bundleResponseModel,
+        same(testBundle),
+      );
     });
 
     test("bundle assignment handles all properties", () {

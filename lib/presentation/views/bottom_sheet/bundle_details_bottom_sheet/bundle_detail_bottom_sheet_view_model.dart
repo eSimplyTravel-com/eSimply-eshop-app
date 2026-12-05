@@ -26,9 +26,11 @@ import "package:esim_open_source/presentation/enums/login_type.dart";
 import "package:esim_open_source/presentation/enums/payment_type.dart";
 import "package:esim_open_source/presentation/enums/view_state.dart";
 import "package:esim_open_source/presentation/extensions/helper_extensions.dart";
+import "package:esim_open_source/presentation/extensions/navigation_service_extensions.dart";
 import "package:esim_open_source/presentation/models/payment_request_params.dart";
 import "package:esim_open_source/presentation/setup_bottom_sheet_ui.dart";
 import "package:esim_open_source/presentation/shared/action_helpers.dart";
+import "package:esim_open_source/presentation/shared/in_app_redirection_heper.dart";
 import "package:esim_open_source/presentation/shared/ui_helpers.dart";
 import "package:esim_open_source/presentation/views/base/base_model.dart";
 import "package:esim_open_source/presentation/views/home_flow_views/data_plans_view/purchase_loading_view/purchase_loading_view.dart";
@@ -90,6 +92,24 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
 
   bool get isPromoCodeEnabled =>
       AppEnvironment.appEnvironmentHelper.enablePromoCode;
+
+  /// Opens the regular login flow; after login the app returns to the home
+  /// screen and reopens this plan's sheet (same redirection the plan lists
+  /// use for guests when guest checkout is off).
+  Future<void> promoLoginTapped() async {
+    final BundleResponseModel? selectedBundle = bundle;
+    await navigationService.navigateToLoginScreen(
+      redirection: selectedBundle == null
+          ? null
+          : InAppRedirection.purchase(
+              PurchaseBundleBottomSheetArgs(
+                region,
+                countriesList,
+                selectedBundle,
+              ),
+            ),
+    );
+  }
 
   bool get isPurchaseButtonEnabled {
     if (!_isSupplyConsentChecked) {

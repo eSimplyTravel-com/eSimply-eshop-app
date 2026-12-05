@@ -246,6 +246,9 @@ class DataPlansView extends StatelessWidget {
         CountriesList(
           showShimmer: viewModel.isBundleServicesBusy(),
           countries: viewModel.filteredCountries,
+          popularCountries: viewModel.popularCountries,
+          showSectionHeaders: !viewModel.isSearchActive,
+          isSearchActive: viewModel.isSearchActive,
           onCountryTap: (CountryResponseModel selectedCountry) async =>
               viewModel.navigateToCountryBundles(selectedCountry),
           lastItemBottomPadding: 90,

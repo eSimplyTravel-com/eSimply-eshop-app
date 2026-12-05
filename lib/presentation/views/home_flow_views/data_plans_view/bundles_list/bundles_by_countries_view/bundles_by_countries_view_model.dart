@@ -24,6 +24,14 @@ class BundlesByCountriesViewModel extends BaseModel {
 
   List<BundleResponseModel> get bundles => _bundles;
 
+  // Set when the last fetch failed, so the view can offer a retry instead of
+  // the "No Data Found" state meant for a genuinely empty result.
+  bool _hasLoadError = false;
+
+  bool get hasLoadError => _hasLoadError;
+
+  String? _lastRequestedCodes;
+
   List<CountryResponseModel> availableCountries = <CountryResponseModel>[];
 
   Future<void> onModelReady() async {
@@ -53,12 +61,19 @@ class BundlesByCountriesViewModel extends BaseModel {
   }
 
   Future<void> fetchBundles(String countryCodes) async {
+    _lastRequestedCodes = countryCodes;
+    _hasLoadError = false;
     _bundles = BundleResponseModel.getMockGlobalBundles();
     if (esimArguments.type == EsimArgumentType.region) {
       await _fetchRegionBundles();
     } else if (esimArguments.type == EsimArgumentType.country) {
       await _fetchCountryBundles(countryCodes);
     }
+  }
+
+  /// Re-runs the last fetch after a failure.
+  Future<void> retry() async {
+    await fetchBundles(_lastRequestedCodes ?? esimArguments.id);
   }
 
   Future<void> _fetchRegionBundles() async {
@@ -74,6 +89,7 @@ class BundlesByCountriesViewModel extends BaseModel {
         _bundles = response.data ?? <BundleResponseModel>[];
       },
       onFailure: (Resource<List<BundleResponseModel>> response) async {
+        _hasLoadError = true;
         handleError(response);
         _bundles = <BundleResponseModel>[];
       },
@@ -105,6 +121,7 @@ class BundlesByCountriesViewModel extends BaseModel {
         _bundles = response.data ?? <BundleResponseModel>[];
       },
       onFailure: (Resource<List<BundleResponseModel>> response) async {
+        _hasLoadError = true;
         handleError(response);
         _bundles = <BundleResponseModel>[];
       },

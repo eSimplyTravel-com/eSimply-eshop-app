@@ -13,7 +13,8 @@ mixin NavigationHelperMixin on BaseViewModel {
 
   Future<void> navigateToHomePager<T>({InAppRedirection? redirection}) async {
     DataPlansViewModel.tabBarSelectedIndex = 0;
-    DataPlansViewModel.cruiseTabBarSelectedIndex = 0;
+    DataPlansViewModel.cruiseTabBarSelectedIndex =
+        DataPlansViewModel.defaultCruiseTabIndex;
     locator
       ..resetLazySingleton(instance: locator<MyESimViewModel>())
       ..resetLazySingleton(instance: locator<ProfileViewModel>())

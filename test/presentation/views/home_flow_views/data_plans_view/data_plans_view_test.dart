@@ -98,7 +98,8 @@ void main() async {
 
       await tester.pump();
 
-      expect(find.byType(DataPlansTabView), findsOneWidget);
+      // cruise pager + the Countries/Regions tabs of On Land (default tab)
+      expect(find.byType(DataPlansTabView), findsNWidgets(2));
     });
 
     testWidgets("search field interactions work", (WidgetTester tester) async {
@@ -125,7 +126,8 @@ void main() async {
       await tester.pump();
 
       // Check that tabs are present
-      expect(find.byType(DataPlansTabView), findsOneWidget);
+      // cruise pager + the Countries/Regions tabs of On Land (default tab)
+      expect(find.byType(DataPlansTabView), findsNWidgets(2));
     });
 
     testWidgets("login button tap works", (WidgetTester tester) async {
@@ -193,7 +195,8 @@ void main() async {
 
       // Check that essential widgets are present
       expect(find.byType(DataPlansView), findsOneWidget);
-      expect(find.byType(DataPlansTabView), findsOneWidget);
+      // cruise pager + the Countries/Regions tabs of On Land (default tab)
+      expect(find.byType(DataPlansTabView), findsNWidgets(2));
       expect(find.byType(MainInputField), findsOneWidget);
     });
 

@@ -62,7 +62,13 @@ class DataPlansViewModel extends BaseModel {
   List<BundleResponseModel> get filteredCruiseBundles => _filteredCruiseBundles;
 
   static int tabBarSelectedIndex = 0;
-  static int cruiseTabBarSelectedIndex = 0;
+
+  // Cruise pager tabs: At Sea (0) / On Land (1). Most visitors are looking
+  // for a land plan, so On Land is where the screen opens.
+  static const int atSeaTabIndex = 0;
+  static const int onLandTabIndex = 1;
+  static const int defaultCruiseTabIndex = onLandTabIndex;
+  static int cruiseTabBarSelectedIndex = defaultCruiseTabIndex;
 
   final GetBannerUseCase getBannerUseCase = GetBannerUseCase(locator());
   List<BannerState> _bannersList = <BannerState>[];

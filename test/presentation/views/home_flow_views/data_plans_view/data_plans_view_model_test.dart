@@ -131,8 +131,12 @@ void main() async {
     test("cruise tab bar change works correctly", () {
       final DataPlansViewModel vm = DataPlansViewModel();
       
-      expect(DataPlansViewModel.cruiseTabBarSelectedIndex, equals(0));
+      // On Land (1) is the default tab.
+      expect(DataPlansViewModel.cruiseTabBarSelectedIndex, equals(1));
       
+      vm.onCruiseTabBarChange(0);
+      expect(DataPlansViewModel.cruiseTabBarSelectedIndex, equals(0));
+
       vm.onCruiseTabBarChange(1);
       expect(DataPlansViewModel.cruiseTabBarSelectedIndex, equals(1));
     });

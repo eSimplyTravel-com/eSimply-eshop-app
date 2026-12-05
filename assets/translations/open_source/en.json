@@ -405,5 +405,11 @@
   "analyticsConsent_allow": "Allow analytics",
   "analyticsConsent_deny": "No thanks",
   "analyticsConsent_settingsTitle": "Analytics",
-  "analyticsConsent_settingsSubtitle": "Off unless you allow it."
+  "analyticsConsent_settingsSubtitle": "Off unless you allow it.",
+  "dataPlans_popularDestinations": "Popular destinations",
+  "dataPlans_allCountries": "All countries",
+  "dataPlans_noSearchMatches": "No matches. Try another spelling or a nearby country.",
+  "bundleDetails_loadErrorText": "Couldn't load plans. Check your connection and try again.",
+  "bundleDetails_retryButton": "Retry",
+  "bundleDetails_promoLoginPrompt": "Have a promo code? Log in to use it."
 }

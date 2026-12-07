@@ -22,6 +22,7 @@ import "package:esim_open_source/presentation/views/base/base_model.dart";
 import "package:esim_open_source/presentation/views/home_flow_views/banners_view/banners_view_model.dart";
 import "package:esim_open_source/presentation/views/home_flow_views/data_plans_view/bundles_list/bundles_list_screen.dart";
 import "package:esim_open_source/presentation/views/home_flow_views/data_plans_view/bundles_list/navigation/esim_arguments.dart";
+import "package:esim_open_source/presentation/views/home_flow_views/data_plans_view/country_search/country_search_matcher.dart";
 import "package:esim_open_source/presentation/views/home_flow_views/notifications_view/notifications_view.dart";
 import "package:esim_open_source/utils/display_message_helper.dart";
 import "package:esim_open_source/utils/value_stream.dart";
@@ -46,6 +47,8 @@ class DataPlansViewModel extends BaseModel {
   // List<BundleResponseModel> _globalBundles = <BundleResponseModel>[];
 
   List<CountryResponseModel> _filteredCountries = <CountryResponseModel>[];
+  List<CountryResponseModel> _popularCountries = <CountryResponseModel>[];
+  final CountrySearchMatcher _countrySearchMatcher = CountrySearchMatcher();
   List<RegionsResponseModel> _filteredRegions = <RegionsResponseModel>[];
   List<BundleResponseModel> _filteredBundles = <BundleResponseModel>[];
   List<BundleResponseModel> _filteredCruiseBundles = <BundleResponseModel>[];
@@ -55,6 +58,16 @@ class DataPlansViewModel extends BaseModel {
 
   List<CountryResponseModel> get filteredCountries => _filteredCountries;
 
+  /// "Popular destinations" block for the countries list; empty while a
+  /// search is active (the list then shows search results only).
+  List<CountryResponseModel> get popularCountries =>
+      isSearchActive ? <CountryResponseModel>[] : _popularCountries;
+
+  /// True once a non-empty query has been applied (after the debounce), so
+  /// the headers/popular block change together with the filtered list.
+  bool get isSearchActive => _isSearchActive;
+  bool _isSearchActive = false;
+
   List<RegionsResponseModel> get filteredRegions => _filteredRegions;
 
   List<BundleResponseModel> get filteredBundles => _filteredBundles;
@@ -62,7 +75,13 @@ class DataPlansViewModel extends BaseModel {
   List<BundleResponseModel> get filteredCruiseBundles => _filteredCruiseBundles;
 
   static int tabBarSelectedIndex = 0;
-  static int cruiseTabBarSelectedIndex = 0;
+
+  // Cruise pager tabs: At Sea (0) / On Land (1). Most visitors are looking
+  // for a land plan, so On Land is where the screen opens.
+  static const int atSeaTabIndex = 0;
+  static const int onLandTabIndex = 1;
+  static const int defaultCruiseTabIndex = onLandTabIndex;
+  static int cruiseTabBarSelectedIndex = defaultCruiseTabIndex;
 
   final GetBannerUseCase getBannerUseCase = GetBannerUseCase(locator());
   List<BannerState> _bannersList = <BannerState>[];
@@ -148,6 +167,9 @@ class DataPlansViewModel extends BaseModel {
     _filteredCountries = isBundleServicesLoading
         ? CountryResponseModel.getMockCountries()
         : countries ?? <CountryResponseModel>[];
+    _popularCountries = isBundleServicesLoading
+        ? <CountryResponseModel>[]
+        : buildPopularDestinations(_filteredCountries);
     _filteredRegions = isBundleServicesLoading
         ? RegionsResponseModel.getMockRegions()
         : regions ?? <RegionsResponseModel>[];
@@ -169,6 +191,10 @@ class DataPlansViewModel extends BaseModel {
     final String searchQuery =
         _searchTextFieldController.text.trim().normalizeString;
 
+    _isSearchActive = searchQuery.isNotEmpty;
+    _popularCountries =
+        buildPopularDestinations(countries ?? <CountryResponseModel>[]);
+
     if (searchQuery.isEmpty) {
       _filteredCountries = List<CountryResponseModel>.from(
         countries ?? <CountryResponseModel>[],
@@ -182,14 +208,11 @@ class DataPlansViewModel extends BaseModel {
         cruiseBundles ?? <BundleResponseModel>[],
       );
     } else {
-      _filteredCountries = countries
-              ?.where(
-                (CountryResponseModel country) => (country.country ?? "")
-                    .normalizeString
-                    .contains(searchQuery),
-              )
-              .toList() ??
-          <CountryResponseModel>[];
+      // Name, alternative name, ISO codes and the static alias/port map.
+      _filteredCountries = _countrySearchMatcher.filter(
+        countries ?? <CountryResponseModel>[],
+        _searchTextFieldController.text,
+      );
 
       _filteredRegions = regions
               ?.where(

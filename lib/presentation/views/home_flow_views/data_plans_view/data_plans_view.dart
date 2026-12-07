@@ -128,7 +128,11 @@ class DataPlansView extends StatelessWidget {
     required DataPlansViewModel viewModel,
     required Widget? childWidget,
   }) {
-    final Widget? bannerWidget = DataPlansViewModel.cruiseTabBarSelectedIndex == 0 && viewModel.showBanner
+    // The banner sits above the pager only on At Sea; on On Land the inner
+    // Countries/Regions tab section renders it instead (see getTabSection).
+    final Widget? bannerWidget = DataPlansViewModel.cruiseTabBarSelectedIndex ==
+                DataPlansViewModel.atSeaTabIndex &&
+            viewModel.showBanner
         ? childWidget
         : null;
 
@@ -242,6 +246,9 @@ class DataPlansView extends StatelessWidget {
         CountriesList(
           showShimmer: viewModel.isBundleServicesBusy(),
           countries: viewModel.filteredCountries,
+          popularCountries: viewModel.popularCountries,
+          showSectionHeaders: !viewModel.isSearchActive,
+          isSearchActive: viewModel.isSearchActive,
           onCountryTap: (CountryResponseModel selectedCountry) async =>
               viewModel.navigateToCountryBundles(selectedCountry),
           lastItemBottomPadding: 90,

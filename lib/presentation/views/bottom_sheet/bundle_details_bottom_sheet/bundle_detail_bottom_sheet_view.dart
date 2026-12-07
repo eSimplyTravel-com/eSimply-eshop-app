@@ -207,7 +207,9 @@ class BundleDetailBottomSheetView extends StatelessWidget {
     BundleDetailBottomSheetViewModel viewModel,
   ) {
     if (!_shouldShowPromoCode(viewModel)) {
-      return const SizedBox.shrink();
+      return _shouldShowPromoLoginPrompt(viewModel)
+          ? _buildPromoLoginPrompt(context, viewModel)
+          : const SizedBox.shrink();
     }
     return PaddingWidget.applySymmetricPadding(
       vertical: 10,
@@ -227,8 +229,45 @@ class BundleDetailBottomSheetView extends StatelessWidget {
     );
   }
 
+  // Guest variant of the promo section: one tappable line that closes the
+  // sheet and opens login (which brings the user back to this plan).
+  Widget _buildPromoLoginPrompt(
+    BuildContext context,
+    BundleDetailBottomSheetViewModel viewModel,
+  ) {
+    return Semantics(
+      button: true,
+      child: InkWell(
+        onTap: () async {
+          completer(SheetResponse<EmptyBottomSheetResponse>());
+          await viewModel.promoLoginTapped();
+        },
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              LocaleKeys.bundleDetails_promoLoginPrompt.tr(),
+              style: captionOneMediumTextStyle(context: context).copyWith(
+                color: hyperLinkColor(context: context),
+                decoration: TextDecoration.underline,
+                decorationColor: hyperLinkColor(context: context),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   bool _shouldShowPromoCode(BundleDetailBottomSheetViewModel viewModel) {
     return viewModel.isPromoCodeEnabled && viewModel.isUserLoggedIn;
+  }
+
+  // Guests can't enter a promo code (validation needs an authenticated call),
+  // so they get a one-line prompt to log in instead.
+  bool _shouldShowPromoLoginPrompt(BundleDetailBottomSheetViewModel viewModel) {
+    return viewModel.isPromoCodeEnabled && !viewModel.isUserLoggedIn;
   }
 
   Widget _buildGuestUserSection(

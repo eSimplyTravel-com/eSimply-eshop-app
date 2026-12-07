@@ -6,6 +6,7 @@ import "package:esim_open_source/presentation/shared/shared_styles.dart";
 import "package:esim_open_source/presentation/shared/ui_helpers.dart";
 import "package:esim_open_source/presentation/views/home_flow_views/data_plans_view/bundles_list/bundles_by_countries_view/bundles_by_countries_view_model.dart";
 import "package:esim_open_source/presentation/views/home_flow_views/data_plans_view/data_plans_components/esim_bundle_item_widget.dart";
+import "package:esim_open_source/presentation/widgets/main_button.dart";
 import "package:esim_open_source/translations/locale_keys.g.dart";
 import "package:flutter/foundation.dart";
 import "package:flutter/material.dart";
@@ -36,6 +37,9 @@ class BundlesByCountriesView extends StatelessWidget {
         BundlesByCountriesViewModel viewModel,
         Widget? child,
       ) {
+        if (viewModel.hasLoadError && viewModel.bundles.isEmpty) {
+          return _LoadErrorView(onRetry: viewModel.retry);
+        }
         return viewModel.bundles.isEmpty
             ? Center(
                 child: Text(
@@ -98,5 +102,55 @@ class BundlesByCountriesView extends StatelessWidget {
         ),
       )
       ..add(DoubleProperty("horizontalPadding", horizontalPadding));
+  }
+}
+
+/// Shown when fetching plans failed (as opposed to a successful, empty
+/// response, which keeps the generic empty state).
+class _LoadErrorView extends StatelessWidget {
+  const _LoadErrorView({required this.onRetry});
+
+  final Future<void> Function() onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsetsDirectional.symmetric(horizontal: 30),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Text(
+              LocaleKeys.bundleDetails_loadErrorText.tr(),
+              textAlign: TextAlign.center,
+              style: captionOneNormalTextStyle(
+                context: context,
+                fontColor: emptyStateTextColor(context: context),
+              ),
+            ),
+            verticalSpaceSmallMedium,
+            MainButton(
+              hideShadows: true,
+              themeColor: themeColor,
+              height: 48,
+              titleHorizontalPadding: 30,
+              rowMainAxisSize: MainAxisSize.min,
+              onPressed: () async => onRetry(),
+              title: LocaleKeys.bundleDetails_retryButton.tr(),
+              enabledTextColor: enabledMainButtonTextColor(context: context),
+              enabledBackgroundColor: enabledMainButtonColor(context: context),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  void debugFillProperties(DiagnosticPropertiesBuilder properties) {
+    super.debugFillProperties(properties);
+    properties.add(
+      ObjectFlagProperty<Future<void> Function()>.has("onRetry", onRetry),
+    );
   }
 }

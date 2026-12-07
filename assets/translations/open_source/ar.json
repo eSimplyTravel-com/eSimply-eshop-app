@@ -405,5 +405,11 @@
   "analyticsConsent_allow": "السماح بالتحليلات",
   "analyticsConsent_deny": "لا، شكرًا",
   "analyticsConsent_settingsTitle": "التحليلات",
-  "analyticsConsent_settingsSubtitle": "معطّلة ما لم تسمح بها."
+  "analyticsConsent_settingsSubtitle": "معطّلة ما لم تسمح بها.",
+  "dataPlans_popularDestinations": "الوجهات الشائعة",
+  "dataPlans_allCountries": "جميع البلدان",
+  "dataPlans_noSearchMatches": "لا توجد نتائج. جرّب تهجئة أخرى أو بلدًا قريبًا.",
+  "bundleDetails_loadErrorText": "تعذّر تحميل الباقات. تحقّق من اتصالك وحاول مرة أخرى.",
+  "bundleDetails_retryButton": "إعادة المحاولة",
+  "bundleDetails_promoLoginPrompt": "هل لديك رمز ترويجي؟ سجّل الدخول لاستخدامه."
 }

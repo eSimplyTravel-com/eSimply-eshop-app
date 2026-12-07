@@ -8,6 +8,7 @@ import "package:esim_open_source/presentation/views/bottom_sheet/bundle_details_
 import "package:esim_open_source/presentation/widgets/bottom_sheet_close_button.dart";
 import "package:esim_open_source/presentation/widgets/bundle_header_view.dart";
 import "package:esim_open_source/presentation/widgets/main_button.dart";
+import "package:esim_open_source/translations/locale_keys.g.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/material.dart";
 import "package:flutter_keyboard_visibility/flutter_keyboard_visibility.dart";
@@ -116,6 +117,79 @@ Future<void> main() async {
           expect(find.byType(BottomSheetCloseButton), findsOneWidget);
           expect(find.byType(BundleHeaderView), findsOneWidget);
         });
+
+    for (final (bool promoEnabled, bool loggedIn, bool expectPrompt) c
+        in <(bool, bool, bool)>[
+      (true, false, true),
+      (true, true, false),
+      (false, false, false),
+    ]) {
+      testWidgets(
+          "promo login prompt: promoEnabled=${c.$1} loggedIn=${c.$2} "
+          "-> shown=${c.$3}", (WidgetTester tester) async {
+        onViewModelReadyMock(viewName: "BundleDetailBottomSheetView");
+        final MockBundleDetailBottomSheetViewModel mockViewModel =
+            locator<BundleDetailBottomSheetViewModel>()
+                as MockBundleDetailBottomSheetViewModel;
+        final BundleResponseModel testBundle = BundleResponseModel(
+          displayTitle: "Test Bundle",
+          gprsLimitDisplay: "5GB",
+          priceDisplay: r"$10.00",
+        );
+        when(mockViewModel.bundle).thenReturn(testBundle);
+        when(mockViewModel.isUserLoggedIn).thenReturn(c.$2);
+        when(mockViewModel.isPromoCodeEnabled).thenReturn(c.$1);
+        when(mockViewModel.isPurchaseButtonEnabled).thenReturn(true);
+        when(mockViewModel.isSupplyConsentChecked).thenReturn(false);
+        when(mockViewModel.isKeyboardVisible(any)).thenReturn(false);
+        when(mockViewModel.showPhoneInput).thenReturn(false);
+        when(mockViewModel.emailController)
+            .thenReturn(TextEditingController());
+        when(mockViewModel.emailErrorMessage).thenReturn("");
+        when(mockViewModel.isTermsChecked).thenReturn(false);
+        when(mockViewModel.promoCodeController)
+            .thenReturn(TextEditingController());
+        when(mockViewModel.promoCodeMessage).thenReturn("");
+        when(mockViewModel.promoCodeFieldEnabled).thenReturn(true);
+        when(mockViewModel.promoCodeButtonText).thenReturn("Apply");
+        when(mockViewModel.isPromoCodeExpanded).thenReturn(false);
+        when(mockViewModel.promoCodeFieldColor).thenReturn(null);
+        when(mockViewModel.promoCodeFieldIcon).thenReturn(Icons.check);
+        when(mockViewModel.viewState).thenReturn(ViewState.idle);
+        when(mockViewModel.isBusy).thenReturn(false);
+
+        await tester.pumpWidget(
+          createTestableWidget(
+            MediaQuery(
+              data: const MediaQueryData(size: Size(1200, 2000)),
+              child: Scaffold(
+                body: BundleDetailBottomSheetView(
+                  requestBase: SheetRequest<PurchaseBundleBottomSheetArgs>(
+                    data: PurchaseBundleBottomSheetArgs(
+                      null,
+                      <CountriesRequestModel>[],
+                      testBundle,
+                    ),
+                  ),
+                  completer: (SheetResponse<EmptyBottomSheetResponse> r) {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+        tester.takeException();
+        await tester.pump();
+        tester.takeException();
+
+        expect(find.byType(BottomSheetCloseButton), findsOneWidget);
+        // translations are not loaded in widget tests, so tr() yields the key
+        expect(
+          find.text(LocaleKeys.bundleDetails_promoLoginPrompt),
+          c.$3 ? findsOneWidget : findsNothing,
+        );
+      });
+    }
 
     testWidgets("close button triggers completer",
             (WidgetTester tester) async {

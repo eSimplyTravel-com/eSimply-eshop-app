@@ -404,5 +404,11 @@
   "analyticsConsent_allow": "Autoriser les statistiques",
   "analyticsConsent_deny": "Non merci",
   "analyticsConsent_settingsTitle": "Statistiques",
-  "analyticsConsent_settingsSubtitle": "Désactivé sauf autorisation."
+  "analyticsConsent_settingsSubtitle": "Désactivé sauf autorisation.",
+  "dataPlans_popularDestinations": "Destinations populaires",
+  "dataPlans_allCountries": "Tous les pays",
+  "dataPlans_noSearchMatches": "Aucun résultat. Essayez une autre orthographe ou un pays voisin.",
+  "bundleDetails_loadErrorText": "Impossible de charger les forfaits. Vérifiez votre connexion et réessayez.",
+  "bundleDetails_retryButton": "Réessayer",
+  "bundleDetails_promoLoginPrompt": "Vous avez un code promo ? Connectez-vous pour l’utiliser."
 }

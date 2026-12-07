@@ -409,5 +409,11 @@ abstract class  LocaleKeys {
   static const analyticsConsent_deny = 'analyticsConsent_deny';
   static const analyticsConsent_settingsTitle = 'analyticsConsent_settingsTitle';
   static const analyticsConsent_settingsSubtitle = 'analyticsConsent_settingsSubtitle';
+  static const dataPlans_popularDestinations = 'dataPlans_popularDestinations';
+  static const dataPlans_allCountries = 'dataPlans_allCountries';
+  static const dataPlans_noSearchMatches = 'dataPlans_noSearchMatches';
+  static const bundleDetails_loadErrorText = 'bundleDetails_loadErrorText';
+  static const bundleDetails_retryButton = 'bundleDetails_retryButton';
+  static const bundleDetails_promoLoginPrompt = 'bundleDetails_promoLoginPrompt';
 
 }

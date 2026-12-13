@@ -19,9 +19,5 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - name: Analyze routing
         run: flutter analyze --no-pub lib/presentation/router.dart test/presentation/promo_login_router_test.dart
-      - name: Test email login, plan selection and checkout
-        run: |
-          flutter test --no-pub --reporter expanded \
-            test/presentation/promo_login_router_test.dart \
-            test/presentation/views/bottom_sheet/bundle_details_bottom_sheet \
-            test/presentation/views/pre_sign_in/login_view/login_view_model_test.dart
+      - name: Run the full Flutter suite
+        run: flutter test --no-pub --reporter expanded --concurrency=2

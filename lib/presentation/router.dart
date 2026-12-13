@@ -86,6 +86,9 @@ Route<dynamic> generateRoute(RouteSettings settings) {
 
       if (args is ContinueWithEmailViewArgs) {
         continueWithEmailViewArgs = args;
+      } else if (args is InAppRedirection) {
+        // LoginView forwards the selected plan directly when the guest chooses email.
+        continueWithEmailViewArgs = ContinueWithEmailViewArgs(redirection: args);
       } else {
         continueWithEmailViewArgs = null;
       }

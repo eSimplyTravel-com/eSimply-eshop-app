@@ -269,6 +269,7 @@
   "promoCodeView_countriesTitle": "Pays éligibles",
   "promoCodeView_chooseCountry": "Touchez un pays pour ouvrir son forfait de 1 Go avec votre code appliqué.",
   "promoCodeView_freeApplied": "Code appliqué. Votre forfait de 1 Go est gratuit.",
+  "promoCodeView_validationError": "Impossible de vérifier l’offre. Veuillez réessayer.",
   "promoCodeView_planError": "Impossible d’ouvrir ce forfait. Touchez le pays pour réessayer.",
   "promoCodeView_noMatches": "Aucun pays éligible ne correspond à votre recherche.",
   "promoCodeView_titleText": "Appliquer un code promo ou de parrainage",

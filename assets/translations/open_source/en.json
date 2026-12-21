@@ -270,6 +270,7 @@
   "promoCodeView_countriesTitle": "Eligible countries",
   "promoCodeView_chooseCountry": "Tap a country to open its 1 GB plan with your code applied.",
   "promoCodeView_freeApplied": "Code applied. Your 1 GB plan is free.",
+  "promoCodeView_validationError": "We couldn’t verify the offer. Please try again.",
   "promoCodeView_planError": "We couldn’t open this plan. Tap the country to try again.",
   "promoCodeView_noMatches": "No eligible countries match your search.",
   "promoCodeView_titleText": "Apply Promo or Referral Code",

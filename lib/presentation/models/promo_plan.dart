@@ -7,6 +7,7 @@ typedef PromoPlan = ({
   BundleResponseModel original,
   BundleResponseModel discounted,
   String code,
+  int revision,
 });
 
 // Match the free-1gb policy's data units. The server still validates the offer.

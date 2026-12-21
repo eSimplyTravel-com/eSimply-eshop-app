@@ -13,6 +13,7 @@ import "package:esim_open_source/presentation/widgets/apply_promo_code_view.dart
 import "package:esim_open_source/presentation/widgets/promo_country_help.dart";
 import "package:esim_open_source/translations/locale_keys.g.dart";
 import "package:flutter/material.dart";
+import "package:flutter/rendering.dart";
 import "package:flutter_test/flutter_test.dart";
 
 import "../../helpers/view_helper.dart";
@@ -40,6 +41,7 @@ Future<void> main() async {
     String language = "en",
     CountryResponseModel? selected,
     bool expanded = true,
+    bool applied = false,
     bool mismatch = true,
     LoadPromoPlan? loadPlan,
     ValueChanged<PromoPlan>? onSelected,
@@ -70,10 +72,12 @@ Future<void> main() async {
                   builder: (BuildContext context) => ApplyPromoCode(
                     controller: input,
                     buttonText: LocaleKeys.promoCodeView_buttonText.tr(),
-                    isFieldEnabled: true,
+                    isFieldEnabled: !applied,
                     textFieldIcon: Icons.error_outline,
                     textFieldBorderColor: Colors.red,
-                    message: "Other error",
+                    message: applied
+                        ? LocaleKeys.promoCodeView_freeApplied.tr()
+                        : "Other error",
                     callback: (String _) {},
                     expandedCallBack: () {},
                     isExpanded: expanded,
@@ -115,6 +119,18 @@ Future<void> main() async {
     await tester.pumpAndSettle();
   }
 
+  testWidgets("French confirmation can wrap on a narrow phone",
+      (WidgetTester tester) async {
+    await render(tester, language: "fr", mismatch: false, applied: true);
+    final RenderParagraph label = tester.renderObject<RenderParagraph>(
+      find.text(LocaleKeys.promoCodeView_freeApplied.tr()),
+    );
+    expect(
+      label.size.height,
+      greaterThanOrEqualTo(label.getMaxIntrinsicHeight(label.size.width)),
+    );
+  });
+
   testWidgets("closed promo has no guidance", (WidgetTester tester) async {
     await render(tester, expanded: false);
     expect(find.byType(PromoCountryHelp), findsNothing);
@@ -147,6 +163,7 @@ Future<void> main() async {
     original: BundleResponseModel(price: 4),
     discounted: BundleResponseModel(price: 0),
     code: "TEST",
+    revision: 1,
   );
 
   testWidgets("selecting a search result retries in place and switches once",

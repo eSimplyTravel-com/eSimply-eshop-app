@@ -213,10 +213,15 @@ class BundleDetailBottomSheetView extends StatelessWidget {
           ? _buildPromoLoginPrompt(context, viewModel)
           : const SizedBox.shrink();
     }
+    final bool applying = viewModel.promoCodeFieldEnabled;
     return PaddingWidget.applySymmetricPadding(
       vertical: 10,
       child: ApplyPromoCode(
-        callback: viewModel.validatePromoCode,
+        callback: (String code) async {
+          if (applying == viewModel.promoCodeFieldEnabled) {
+            await viewModel.validatePromoCode(code);
+          }
+        },
         message: viewModel.promoCodeMessage,
         isFieldEnabled: viewModel.promoCodeFieldEnabled,
         textFieldBorderColor:
@@ -455,7 +460,11 @@ class BundleDetailBottomSheetView extends StatelessWidget {
     return MainButton(
       hideShadows: true,
       themeColor: themeColor,
-      onPressed: () async => viewModel.buyNowPressed(context),
+      onPressed: () async {
+        if (viewModel.isPurchaseButtonEnabled) {
+          await viewModel.buyNowPressed(context);
+        }
+      },
       isEnabled: viewModel.isPurchaseButtonEnabled,
       title: LocaleKeys.bundleInfo_priceText.tr(
         namedArgs: <String, String>{

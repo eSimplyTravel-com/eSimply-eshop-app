@@ -10006,12 +10006,14 @@ class MockAPIBundles extends _i1.Mock implements _i76.APIBundles {
       )) as _i22.FutureOr<dynamic>);
 
   @override
-  _i22.FutureOr<dynamic> getBundlesByCountries(
-          {required String? countryCodes}) =>
+  _i22.FutureOr<dynamic> getBundlesByCountries({
+    required String? countryCodes,
+    bool? promoCandidates = false,
+  }) =>
       (super.noSuchMethod(Invocation.method(
         #getBundlesByCountries,
         [],
-        {#countryCodes: countryCodes},
+        {#countryCodes: countryCodes, #promoCandidates: promoCandidates},
       )) as _i22.FutureOr<dynamic>);
 }
 
@@ -10265,12 +10267,14 @@ class MockApiBundlesRepository extends _i1.Mock
       )) as _i22.FutureOr<dynamic>);
 
   @override
-  _i22.FutureOr<dynamic> getBundlesByCountries(
-          {required String? countryCodes}) =>
+  _i22.FutureOr<dynamic> getBundlesByCountries({
+    required String? countryCodes,
+    bool? promoCandidates = false,
+  }) =>
       (super.noSuchMethod(Invocation.method(
         #getBundlesByCountries,
         [],
-        {#countryCodes: countryCodes},
+        {#countryCodes: countryCodes, #promoCandidates: promoCandidates},
       )) as _i22.FutureOr<dynamic>);
 
   @override

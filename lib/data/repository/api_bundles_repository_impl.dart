@@ -186,10 +186,14 @@ class ApiBundlesRepositoryImpl implements ApiBundlesRepository {
   @override
   FutureOr<Resource<List<BundleResponseModel>>> getBundlesByCountries({
     required String countryCodes,
+    bool promoCandidates = false,
   }) async {
     return responseToResource<List<BundleResponseModelDto>,
         List<BundleResponseModel>>(
-      _apiBundles.getBundlesByCountries(countryCodes: countryCodes),
+      _apiBundles.getBundlesByCountries(
+        countryCodes: countryCodes,
+        promoCandidates: promoCandidates,
+      ),
       (List<BundleResponseModelDto> dtos) =>
           dtos.map((BundleResponseModelDto dto) => dto.toDomain()).toList(),
     );

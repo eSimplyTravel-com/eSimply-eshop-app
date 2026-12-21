@@ -116,14 +116,15 @@ class RedirectionsHandlerServiceImpl implements RedirectionsHandlerService {
         .setString(LocalStorageKeys.utm, uri.path);
 
     if (redirectionCategoryType is ReferAndEarn) {
-      //save referral code
-      String referralCode =
-          uri.queryParameters[DeepLinkDecodeKeys.referralCode.decodingKey] ??
-              "";
-      log("Referral code: $referralCode");
-      await locator<LocalStorageService>()
-          .setString(LocalStorageKeys.referralCode, referralCode);
-      log("Referral code : $referralCode saved in local storage");
+      final String code = uri
+              .queryParameters[DeepLinkDecodeKeys.referralCode.decodingKey]
+              ?.trim() ??
+          "";
+      if (code.isNotEmpty &&
+          await locator<LocalStorageService>()
+              .setString(LocalStorageKeys.referralCode, code)) {
+        showToast(LocaleKeys.referral_code_activated.tr());
+      }
     }
 
     _triggerRedirection(
@@ -250,9 +251,6 @@ class RedirectionsHandlerServiceImpl implements RedirectionsHandlerService {
   }
 
   Future<void> _handleReferAndEarnRedirection() async {
-    log("Referral code saved");
-    showToast(LocaleKeys.referral_code_activated.tr());
-
     if (!locator<UserAuthenticationService>().isUserLoggedIn) {
       await Future<void>.delayed(const Duration(seconds: 1));
       navigationService.navigateToLoginScreen();

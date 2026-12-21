@@ -20,6 +20,7 @@ import "package:esim_open_source/presentation/widgets/main_button.dart";
 import "package:esim_open_source/presentation/widgets/main_input_field.dart";
 import "package:esim_open_source/presentation/widgets/my_phone_input.dart";
 import "package:esim_open_source/presentation/widgets/padding_widget.dart";
+import "package:esim_open_source/presentation/widgets/promo_country_help.dart";
 import "package:esim_open_source/presentation/widgets/supported_countries_card.dart";
 import "package:esim_open_source/presentation/widgets/unlimited_data_widget.dart";
 import "package:esim_open_source/translations/locale_keys.g.dart";
@@ -77,6 +78,7 @@ class BundleDetailBottomSheetView extends StatelessWidget {
                   ),
                   Expanded(
                     child: SingleChildScrollView(
+                      key: ValueKey<String?>(viewModel.bundle?.bundleCode),
                       child: Column(
                         children: <Widget>[
                           _buildBundleHeader(viewModel.bundle),
@@ -144,12 +146,17 @@ class BundleDetailBottomSheetView extends StatelessWidget {
   }
 
   Widget _buildDataAndPrice(BuildContext context, BundleResponseModel? bundle) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: <Widget>[
-        _buildDataWidget(context, bundle),
-        _buildPriceWidget(context, bundle),
-      ],
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: <Widget>[
+          _buildDataWidget(context, bundle),
+          _buildPriceWidget(context, bundle),
+        ],
+      ),
     );
   }
 
@@ -211,10 +218,15 @@ class BundleDetailBottomSheetView extends StatelessWidget {
           ? _buildPromoLoginPrompt(context, viewModel)
           : const SizedBox.shrink();
     }
+    final bool applying = viewModel.promoCodeFieldEnabled;
     return PaddingWidget.applySymmetricPadding(
       vertical: 10,
       child: ApplyPromoCode(
-        callback: viewModel.validatePromoCode,
+        callback: (String code) async {
+          if (applying == viewModel.promoCodeFieldEnabled) {
+            await viewModel.validatePromoCode(code);
+          }
+        },
         message: viewModel.promoCodeMessage,
         isFieldEnabled: viewModel.promoCodeFieldEnabled,
         textFieldBorderColor:
@@ -224,6 +236,19 @@ class BundleDetailBottomSheetView extends StatelessWidget {
         buttonText: viewModel.promoCodeButtonText,
         controller: viewModel.promoCodeController,
         isExpanded: viewModel.isPromoCodeExpanded,
+        onRemoveSavedCode: viewModel.isPromoCodeExpanded &&
+                viewModel.canRemoveSavedCode
+            ? viewModel.removeSavedCode
+            : null,
+        guidance: viewModel.isPromoCodeExpanded && viewModel.promoCountries != null
+            ? PromoCountryHelp(
+                countries: viewModel.promoCountries!,
+                coveredCountries: viewModel.coveredCountries,
+                plan: viewModel.bundle,
+                loadPlan: viewModel.loadPromoPlan,
+                onSelected: viewModel.applyPromoPlan,
+              )
+            : null,
         expandedCallBack: viewModel.expandedCallBack,
       ),
     );
@@ -445,7 +470,11 @@ class BundleDetailBottomSheetView extends StatelessWidget {
     return MainButton(
       hideShadows: true,
       themeColor: themeColor,
-      onPressed: () async => viewModel.buyNowPressed(context),
+      onPressed: () async {
+        if (viewModel.isPurchaseButtonEnabled) {
+          await viewModel.buyNowPressed(context);
+        }
+      },
       isEnabled: viewModel.isPurchaseButtonEnabled,
       title: LocaleKeys.bundleInfo_priceText.tr(
         namedArgs: <String, String>{

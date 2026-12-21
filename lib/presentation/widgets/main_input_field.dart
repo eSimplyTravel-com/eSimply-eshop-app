@@ -545,8 +545,8 @@ class _MainInputFieldState extends State<MainInputField> {
       return const SizedBox(height: 30);
     }
 
-    return SizedBox(
-      height: 30,
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 30),
       child: PaddingWidget.applySymmetricPadding(
         vertical: 5,
         child: Text(

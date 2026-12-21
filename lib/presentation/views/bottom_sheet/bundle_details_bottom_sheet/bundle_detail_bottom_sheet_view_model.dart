@@ -9,12 +9,14 @@ import "package:esim_open_source/domain/data/response/auth/auth_response_model.d
 import "package:esim_open_source/domain/data/response/bundles/bundle_assign_response_model.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_exists_response.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_response_model.dart";
+import "package:esim_open_source/domain/data/response/bundles/country_response_model.dart";
 import "package:esim_open_source/domain/repository/api_auth_repository.dart";
 import "package:esim_open_source/domain/repository/services/analytics_service.dart";
 import "package:esim_open_source/domain/repository/services/local_storage_service.dart";
 import "package:esim_open_source/domain/repository/services/payment_service.dart";
 import "package:esim_open_source/domain/use_case/auth/tmp_login_use_case.dart";
 import "package:esim_open_source/domain/use_case/base_use_case.dart";
+import "package:esim_open_source/domain/use_case/bundles/get_bundles_by_countries_use_case.dart";
 import "package:esim_open_source/domain/use_case/promotion/validate_promo_code_use_case.dart";
 import "package:esim_open_source/domain/use_case/user/assign_user_bundle_use_case.dart";
 import "package:esim_open_source/domain/use_case/user/get_bundle_exists_use_case.dart";
@@ -28,6 +30,7 @@ import "package:esim_open_source/presentation/enums/view_state.dart";
 import "package:esim_open_source/presentation/extensions/helper_extensions.dart";
 import "package:esim_open_source/presentation/extensions/navigation_service_extensions.dart";
 import "package:esim_open_source/presentation/models/payment_request_params.dart";
+import "package:esim_open_source/presentation/models/promo_plan.dart";
 import "package:esim_open_source/presentation/setup_bottom_sheet_ui.dart";
 import "package:esim_open_source/presentation/shared/action_helpers.dart";
 import "package:esim_open_source/presentation/shared/in_app_redirection_heper.dart";
@@ -78,6 +81,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
   final TextEditingController _emailController = TextEditingController();
 
   String? _promoCode;
+  String? _unappliedSavedCode;
   String? _emailErrorMessage;
 
   String get emailErrorMessage => _emailErrorMessage ?? "";
@@ -112,7 +116,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
   }
 
   bool get isPurchaseButtonEnabled {
-    if (!_isSupplyConsentChecked) {
+    if (isBusy || !_isSupplyConsentChecked) {
       return false;
     }
     if (isUserLoggedIn) {
@@ -133,6 +137,74 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
   String promoCodeMessage = "";
   bool promoCodeFieldEnabled = true;
   Color? promoCodeFieldColor;
+  List<CountryResponseModel>? _promoCountries;
+  List<CountryResponseModel>? get promoCountries => _promoCountries;
+
+  // Coverage is independent of which countries have usable catalog IDs.
+  Set<String> _coveredCountries = const <String>{};
+  Set<String> get coveredCountries => _coveredCountries;
+
+  // The API supplies the offer's ISO3 list only after a plan mismatch.
+  // Use the same names and search aliases as On Land, even with a partial cache.
+  List<CountryResponseModel>? _resolvePromoCountries(GeneralError? error) {
+    final Object? codes = error?.details?["free1gbCountries"];
+    if (codes is! List || codes.isEmpty) {
+      return null;
+    }
+    final Set<String> allowed =
+        codes.whereType<String>().where(RegExp(r"^[A-Z]{3}$").hasMatch).toSet();
+    _coveredCountries = allowed;
+    if (allowed.isEmpty) {
+      return null;
+    }
+    // A cold or outdated home cache must not leave a tappable ISO code with
+    // no catalog ID. Prefer current server IDs and keep local search aliases.
+    final Map<String, CountryResponseModel> catalog =
+        <String, CountryResponseModel>{
+      for (final CountryResponseModel country
+          in countries ?? <CountryResponseModel>[])
+        if ((country.country?.trim().isNotEmpty ?? false) &&
+            (country.id?.trim().isNotEmpty ?? false))
+          country.iso3Code?.toUpperCase() ?? "": country,
+    };
+    final Object? destinations = error?.details?["free1gbDestinations"];
+    if (destinations is Map<String, dynamic>) {
+      for (final String code in allowed) {
+        if (destinations[code]
+            case {"id": final String id, "country": final String name}) {
+          if (id.trim().isEmpty || name.trim().isEmpty) {
+            continue;
+          }
+          final CountryResponseModel? local = catalog[code];
+          catalog[code] = CountryResponseModel(
+            country: name,
+            id: id,
+            iso3Code: code,
+            alternativeCountry: local?.alternativeCountry,
+            countryCode: local?.countryCode,
+          );
+        }
+      }
+    }
+    final String? current = bundle?.bundleCategory?.type == "COUNTRY"
+        ? bundle?.countries?.singleOrNull?.iso3Code?.toUpperCase()
+        : null;
+    final List<CountryResponseModel> resolved = <CountryResponseModel>[
+      for (final String code in allowed)
+        if (catalog[code] case final CountryResponseModel country) country,
+    ]..sort(
+        (CountryResponseModel a, CountryResponseModel b) =>
+            a.country!.compareTo(b.country!),
+      );
+    // For a size mismatch, put the customer's own destination within reach.
+    final int index = resolved.indexWhere(
+      (CountryResponseModel c) => c.iso3Code?.toUpperCase() == current,
+    );
+    if (index > 0) {
+      resolved.insert(0, resolved.removeAt(index));
+    }
+    return resolved.isEmpty ? null : resolved;
+  }
 
   IconData get promoCodeFieldIcon {
     if (promoCodeFieldEnabled) {
@@ -195,6 +267,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
   }
 
   void updateSupplyConsentSelection() {
+    _purchaseAttempt++;
     _isSupplyConsentChecked = !_isSupplyConsentChecked;
     notifyListeners();
   }
@@ -209,12 +282,10 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     Color? fieldColor,
     String message = "",
   }) {
-    if (_promoCodeController.text.isNotEmpty) {
-      promoCodeMessage = message;
-      promoCodeFieldColor = fieldColor;
-      promoCodeFieldEnabled = isEnabled;
-      notifyListeners();
-    }
+    promoCodeMessage = message;
+    promoCodeFieldColor = fieldColor;
+    promoCodeFieldEnabled = isEnabled;
+    notifyListeners();
   }
 
   void _validateForm() {
@@ -233,13 +304,61 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     notifyListeners();
   }
 
+  bool get canRemoveSavedCode =>
+      promoCodeFieldEnabled &&
+      _unappliedSavedCode != null &&
+      _promoCodeController.text.trim().toUpperCase() == _unappliedSavedCode;
+
+  void removeSavedCode() {
+    if (isBusy || !canRemoveSavedCode) {
+      return;
+    }
+    _dismissSavedCode();
+  }
+
+  void _dismissSavedCode() {
+    _forgetSavedCode();
+    isPromoCodeExpanded = false;
+    _promoCodeController.clear();
+    updatePromoCodeView(isEnabled: true);
+  }
+
+  void _forgetSavedCode() {
+    unawaited(_removeMatchingSavedCode(_unappliedSavedCode));
+    _unappliedSavedCode = null;
+  }
+
   void _onPromoCodeTextChanged() {
-    if (_promoCodeController.text.isEmpty && promoCodeMessage.isNotEmpty) {
+    if (promoCodeFieldEnabled && _promoCodeController.text != _lastPromoText) {
+      // Backspace can clear the original one character at a time. Once the
+      // customer types a replacement, clearing that draft must leave the link alone.
+      final String previous = _lastPromoText.trim().toUpperCase();
+      final String current = _promoCodeController.text.trim().toUpperCase();
+      final bool backspace = _lastSelection.isCollapsed &&
+          _lastSelection.extentOffset == _lastPromoText.length &&
+          current.length == previous.length - 1 &&
+          previous.startsWith(current);
+      _erasingSavedCode = _unappliedSavedCode != null &&
+          (previous == _unappliedSavedCode || _erasingSavedCode) &&
+          (current.isEmpty || backspace);
+      if (_erasingSavedCode && current.isEmpty) {
+        _forgetSavedCode();
+        _erasingSavedCode = false;
+      }
+      _promoRevision++;
+      _promoCountries = null;
       promoCodeMessage = "";
       promoCodeFieldColor = null;
     }
+    _lastSelection = _promoCodeController.selection;
+    _lastPromoText = _promoCodeController.text;
     notifyListeners();
   }
+
+  bool _erasingSavedCode = false;
+  TextSelection _lastSelection = const TextSelection.collapsed(offset: -1);
+  String _lastPromoText = "";
+  int _promoRevision = 0;
 
   String _validateEmailAddress(String text) {
     if (text.trim().isEmpty) {
@@ -253,7 +372,23 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     return LocaleKeys.enter_a_valid_email_address.tr();
   }
 
+  int _purchaseAttempt = 0;
+
   Future<void> buyNowPressed(BuildContext context) async {
+    if (disposed || isBusy || !_isSupplyConsentChecked) {
+      return;
+    }
+    // A wallet refresh or payment picker can outlive the customer's consent.
+    final int attempt = ++_purchaseAttempt;
+    final int revision = _promoRevision;
+    final BundleResponseModel? selected = bundle;
+    bool stillConfirmed() =>
+        !disposed &&
+        _isSupplyConsentChecked &&
+        attempt == _purchaseAttempt &&
+        revision == _promoRevision &&
+        identical(bundle, selected);
+
     analyticsService.logEvent(
       event: AnalyticEvent.bundleDetail(
         bundleCode: bundle?.bundleCode ?? "",
@@ -268,12 +403,15 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
       isScrollControlled: true,
       variant: BottomSheetType.compatibleSheetView,
     );
-    if (response?.confirmed ?? false) {
+    if ((response?.confirmed ?? false) && stillConfirmed()) {
       // let payment sheet handle everything
 
       if (isUserLoggedIn) {
         //check if exists
         bool bundleExists = await _checkIfBundleExists();
+        if (!stillConfirmed()) {
+          return;
+        }
         if (bundleExists && context.mounted) {
           BundleExistsAction bundleExistsAction = await showNativeDialog(
                 params: NativeDialogParams(
@@ -301,16 +439,16 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
               ) ??
               BundleExistsAction.close;
           if (bundleExistsAction == BundleExistsAction.buyNewEsim) {
-            await _continueToPurchase();
+            await _continueToPurchase(stillConfirmed);
           } else if (bundleExistsAction == BundleExistsAction.goToEsim) {
             locator<HomePagerViewModel>().changeSelectedTabIndex(index: 1);
             navigationService.clearTillFirstAndShow(HomePager.routeName);
           }
         } else {
-          await _continueToPurchase();
+          await _continueToPurchase(stillConfirmed);
         }
       } else {
-        await _continueToPurchase();
+        await _continueToPurchase(stillConfirmed);
       }
     }
   }
@@ -389,18 +527,27 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     return paymentType;
   }
 
-  Future<void> _continueToPurchase() async {
+  Future<void> _continueToPurchase(bool Function() stillConfirmed) async {
+    if (!stillConfirmed()) {
+      return;
+    }
     List<PaymentType> paymentTypeList = AppEnvironment.appEnvironmentHelper
         .paymentTypeList(isUserLoggedIn: isUserLoggedIn);
     final double price = bundle?.price ?? 0;
 
     if (price == 0) {
-      _triggerAssignFlow(paymentType: PaymentType.card);
+      _triggerAssignFlow(
+        paymentType: PaymentType.card,
+        stillConfirmed: stillConfirmed,
+      );
       return;
     }
 
     paymentTypeList =
         await _refreshWalletAndValidatePaymentTypes(paymentTypeList);
+    if (!stillConfirmed()) {
+      return;
+    }
     paymentTypeList =
         _removeWalletIfInsufficientBalance(paymentTypeList, price);
 
@@ -412,12 +559,16 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     final PaymentType? paymentType =
         await _selectPaymentType(paymentTypeList, price);
     if (paymentType != null) {
-      _triggerAssignFlow(paymentType: paymentType);
+      _triggerAssignFlow(
+        paymentType: paymentType,
+        stillConfirmed: stillConfirmed,
+      );
     }
   }
 
   Future<void> _triggerAssignFlow({
     required PaymentType paymentType,
+    required bool Function() stillConfirmed,
   }) async {
     String? bearerToken;
     if (!isUserLoggedIn) {
@@ -427,6 +578,9 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
       }
     }
 
+    if (!stillConfirmed() || isBusy) {
+      return;
+    }
     setViewState(ViewState.busy);
     Resource<BundleAssignResponseModel?> response =
         await AssignUserBundleUseCase(locator()).execute(
@@ -611,8 +765,8 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
   }
 
   Future<void> _navigateToLoading(String orderID, String? bearerToken) async {
-    // remove the promo code after payment successfully completed
-    _removePromoCodeFromLocalStorage();
+    // A paid order after a temporary validation failure did not use the code.
+    unawaited(_removeMatchingSavedCode(_promoCode));
 
     String utm = localStorageService.getString(LocalStorageKeys.utm) ?? "";
     analyticsService.logEvent(
@@ -690,74 +844,290 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     return bundleExists;
   }
 
+  // Currency conversion can change fractions of a cent without changing
+  // either the amount shown to the customer or the amount to be paid.
+  bool _sameAmount(
+    BundleResponseModel? previous,
+    BundleResponseModel? next,
+  ) {
+    final String? displayed = previous?.priceDisplay;
+    return previous?.price == next?.price ||
+        (displayed != null &&
+            displayed.isNotEmpty &&
+            displayed == next?.priceDisplay &&
+            previous?.price?.toStringAsFixed(2) ==
+                next?.price?.toStringAsFixed(2));
+  }
+
+  void _showCodeRejection(String code, String? message, GeneralError? error) {
+    if (error?.details?["invalidSavedCode"] == true &&
+        _unappliedSavedCode == code) {
+      _forgetSavedCode();
+    }
+    _promoRevision++;
+    _promoCountries = null;
+    isPromoCodeExpanded = true;
+    updatePromoCodeView(
+      message: (message?.trim().isNotEmpty ?? false)
+          ? message!
+          : LocaleKeys.promoCodeView_validationError.tr(),
+      isEnabled: true,
+      fieldColor: Colors.red,
+    );
+  }
+
+  // Only the active picker may report an expired code or request another
+  // validation. The selected plan changes only after the picker returns.
+  Future<Resource<PromoPlan>> loadPromoPlan(
+    CountryResponseModel country, [
+    bool Function()? isCurrent,
+  ]) async {
+    final String code = _promoCodeController.text.trim().toUpperCase();
+    final String? iso3 = country.iso3Code?.toUpperCase();
+    final String? id = country.id;
+    final int revision = _promoRevision;
+    final Resource<PromoPlan> unavailable =
+        Resource<PromoPlan>.error(LocaleKeys.promoCodeView_planError.tr());
+    bool stillCurrent() =>
+        !disposed &&
+        revision == _promoRevision &&
+        (_promoCountries?.contains(country) ?? false) &&
+        (isCurrent?.call() ?? true);
+    if (!stillCurrent() ||
+        code.isEmpty ||
+        iso3 == null ||
+        id == null ||
+        id.isEmpty) {
+      return unavailable;
+    }
+
+    final Resource<List<BundleResponseModel>> plans =
+        await GetBundlesByCountriesUseCase(locator()).execute(
+      GetBundlesByCountriesParams(countryCodes: id, promoCandidates: true),
+    );
+    if (!stillCurrent() ||
+        plans.resourceType != ResourceType.success ||
+        plans.data == null) {
+      return unavailable;
+    }
+
+    final Set<String> tried = <String>{};
+    for (final BundleResponseModel original in plans.data!) {
+      final double? regularPrice = original.price;
+      if (regularPrice == null ||
+          !regularPrice.isFinite ||
+          regularPrice <= 0 ||
+          !matchesPromoPlan(original, iso3) ||
+          !tried.add(original.bundleCode!)) {
+        continue;
+      }
+      if (!stillCurrent()) {
+        return unavailable;
+      }
+      final Resource<BundleResponseModel?> result =
+          await validatePromoCodeUseCase.execute(
+        ValidatePromoCodeUseCaseParams(
+          promoCode: code,
+          bundleCode: original.bundleCode!,
+        ),
+      );
+      if (!stillCurrent()) {
+        return unavailable;
+      }
+      if (result.resourceType != ResourceType.success) {
+        final GeneralError? error = result.error;
+        // Never repeat an account rejection or a transport error for each plan.
+        final Object? allowed = error?.details?["free1gbCountries"];
+        if (error?.errorCode == 400 &&
+            (error?.details?["bundleUnavailable"] == true ||
+                (allowed is List && allowed.contains(iso3)))) {
+          continue;
+        }
+        if (error?.errorCode == 400) {
+          // No other destination can resolve a code or account rejection.
+          _showCodeRejection(code, result.message, error);
+          return Resource<PromoPlan>.error(promoCodeMessage, error: error);
+        }
+        return unavailable;
+      }
+      final BundleResponseModel? discounted = result.data;
+      if (discounted == null ||
+          discounted.price != 0 ||
+          discounted.bundleCode != original.bundleCode ||
+          !matchesPromoPlan(discounted, iso3)) {
+        return unavailable;
+      }
+      return Resource<PromoPlan>.success(
+        (
+          country: country,
+          original: original,
+          discounted: discounted,
+          code: code,
+          revision: revision,
+        ),
+        message: null,
+      );
+    }
+    // The catalog responded, but no plan qualified. Retrying a network
+    // request is a different action from choosing another destination.
+    return Resource<PromoPlan>.error(LocaleKeys.promoCodeView_noPlan.tr());
+  }
+
+  void applyPromoPlan(PromoPlan selection) {
+    if (disposed ||
+        isBusy ||
+        !isUserLoggedIn ||
+        selection.revision != _promoRevision ||
+        _promoCountries?.contains(selection.country) != true ||
+        _promoCodeController.text.trim().toUpperCase() != selection.code) {
+      return;
+    }
+    _promoRevision++;
+    region = null;
+    countriesList = <CountriesRequestModel>[
+      CountriesRequestModel(
+        isoCode: selection.country.iso3Code,
+        countryName: selection.country.country,
+      ),
+    ];
+    tempBundle = selection.original;
+    bundle = selection.discounted;
+    _isSupplyConsentChecked = false;
+    _unappliedSavedCode = null;
+    _promoCode = selection.code;
+    _promoCountries = null;
+    updatePromoCodeView(
+      message: LocaleKeys.promoCodeView_freeApplied.tr(),
+      isEnabled: false,
+      fieldColor: Colors.green,
+    );
+  }
+
   Future<void> validatePromoCode(
     String promoCode, {
     bool isReferral = false,
   }) async {
-    // Codes are stored uppercase and matched byte-exact by the backend; the
-    // soft keyboard defaults to lowercase, so normalise before anything else.
-    // This also fixes the old bug where the UNtrimmed value was stored on
-    // _promoCode after the trimmed one was validated.
+    // A second tap can arrive before Flutter draws the loading overlay.
+    if (disposed || isBusy) {
+      return;
+    }
     final String normalizedCode = promoCode.trim().toUpperCase();
+    _promoCountries = null;
     if (!promoCodeFieldEnabled) {
+      final String? appliedCode = _promoCode;
+      _promoRevision++;
       _promoCode = null;
+      if (!_sameAmount(bundle, tempBundle) ||
+          bundle?.currencyCode != tempBundle?.currencyCode) {
+        _isSupplyConsentChecked = false;
+      }
       bundle = tempBundle;
       _promoCodeController.clear();
       updatePromoCodeView(isEnabled: true);
-      notifyListeners();
+      await _removeMatchingSavedCode(appliedCode);
       return;
     }
 
+    final BundleResponseModel? requested = bundle;
+    final String? bundleCode = requested?.bundleCode;
+    if (normalizedCode.isEmpty || bundleCode == null || bundleCode.isEmpty) {
+      return;
+    }
+    final int revision = ++_promoRevision;
     setViewState(ViewState.busy);
+    try {
+      final Resource<BundleResponseModel?> response =
+          await validatePromoCodeUseCase.execute(
+        ValidatePromoCodeUseCaseParams(
+          promoCode: normalizedCode,
+          bundleCode: bundleCode,
+        ),
+      );
+      if (disposed ||
+          revision != _promoRevision ||
+          !identical(requested, bundle) ||
+          (!isReferral &&
+              _promoCodeController.text.trim().toUpperCase() !=
+                  normalizedCode)) {
+        return;
+      }
 
-    Resource<BundleResponseModel?> response =
-        await validatePromoCodeUseCase.execute(
-      ValidatePromoCodeUseCaseParams(
-        promoCode: normalizedCode,
-        bundleCode: bundle?.bundleCode ?? "",
-      ),
-    );
-
-    handleResponse(
-      response,
-      onSuccess: (Resource<BundleResponseModel?> result) async {
-        bundle = result.data;
-        _promoCode = normalizedCode;
-        if (isReferral) {
-          _promoCodeController.text = _referralCode;
-          isPromoCodeExpanded = true;
-        }
+      if (isReferral) {
+        _promoCodeController.text = normalizedCode;
+        _unappliedSavedCode = normalizedCode;
+        isPromoCodeExpanded = true;
+      }
+      final BundleResponseModel? validated = response.data;
+      final double? price = validated?.price;
+      if (response.resourceType == ResourceType.success &&
+          (validated?.bundleCode != bundleCode ||
+              price == null ||
+              !price.isFinite ||
+              price < 0)) {
         updatePromoCodeView(
-          message: result.message ?? "",
-          isEnabled: false,
-          fieldColor: Colors.green,
+          message: LocaleKeys.promoCodeView_validationError.tr(),
+          isEnabled: true,
+          fieldColor: Colors.red,
         );
-      },
-      onFailure: (Resource<BundleResponseModel?> result) async {
-        bundle = tempBundle;
-        _promoCode = null;
-
-        if (isReferral) {
-          isPromoCodeExpanded = false;
-          _removePromoCodeFromLocalStorage();
-          updatePromoCodeView(isEnabled: true);
-        } else {
+        return;
+      }
+      await handleResponse(
+        response,
+        onSuccess: (Resource<BundleResponseModel?> result) async {
+          final bool reviewPrice =
+              requested?.currencyCode != validated?.currencyCode ||
+                  (price! > (requested?.price ?? 0) &&
+                      !_sameAmount(requested, validated));
+          if (reviewPrice) {
+            _isSupplyConsentChecked = false;
+          }
+          bundle = result.data;
+          _promoCode = normalizedCode;
+          _unappliedSavedCode = null;
           updatePromoCodeView(
-            message: result.message ?? "",
+            message: reviewPrice
+                ? LocaleKeys.promoCodeView_reviewPrice.tr()
+                : result.message ?? "",
+            isEnabled: false,
+            fieldColor: Colors.green,
+          );
+        },
+        onFailure: (Resource<BundleResponseModel?> result) async {
+          _promoCode = null;
+          final bool mismatch =
+              result.error?.details?["free1gbCountries"] is List;
+          // A timeout, pending claim or failed capacity check can also be a
+          // 400. Only discard a saved code the API explicitly invalidated.
+          if (result.error?.errorCode == 400 &&
+              result.error?.details?["invalidSavedCode"] == true) {
+            _showCodeRejection(normalizedCode, result.message, result.error);
+            return;
+          }
+          _promoCountries = _resolvePromoCountries(result.error);
+          final int? status = result.error?.errorCode;
+          final bool retry = (mismatch && _promoCountries == null) ||
+              (!mismatch && status != 400 && status != 429) ||
+              (result.message?.trim().isEmpty ?? true);
+          updatePromoCodeView(
+            message: retry
+                ? LocaleKeys.promoCodeView_validationError.tr()
+                : result.message!,
             isEnabled: true,
             fieldColor: Colors.red,
           );
-        }
-      },
-    );
-
-    setViewState(ViewState.idle);
+        },
+      );
+    } finally {
+      if (!disposed) {
+        setViewState(ViewState.idle);
+      }
+    }
   }
 
-  void _removePromoCodeFromLocalStorage() {
-    unawaited(
-      locator<LocalStorageService>().remove(LocalStorageKeys.referralCode),
-    );
+  Future<void> _removeMatchingSavedCode(String? code) async {
+    if (code != null && code == _referralCode.trim().toUpperCase()) {
+      await localStorageService.remove(LocalStorageKeys.referralCode);
+    }
   }
 
 //#endregion

@@ -14,5 +14,8 @@ abstract interface class APIBundles {
 
   FutureOr<dynamic> getBundlesByRegion({required String regionCode});
 
-  FutureOr<dynamic> getBundlesByCountries({required String countryCodes});
+  FutureOr<dynamic> getBundlesByCountries({
+    required String countryCodes,
+    bool promoCandidates = false,
+  });
 }

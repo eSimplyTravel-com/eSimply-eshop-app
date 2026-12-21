@@ -91,11 +91,15 @@ class APIBundlesImpl extends APIService implements APIBundles {
   @override
   FutureOr<ResponseMainDto<List<BundleResponseModelDto>>> getBundlesByCountries({
     required String countryCodes,
+    bool promoCandidates = false,
   }) async {
     ResponseMainDto<List<BundleResponseModelDto>> response = await sendRequest(
       endPoint: createAPIEndpoint(
         endPoint: BundlesApis.getBundlesByCountries,
-        queryParameters: <String, String>{"country_codes": countryCodes},
+        queryParameters: <String, String>{
+          "country_codes": countryCodes,
+          if (promoCandidates) "promo_candidates": "true",
+        },
       ),
       fromJson: BundleResponseModelDto.fromJsonList,
     );

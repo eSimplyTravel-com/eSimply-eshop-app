@@ -8,9 +8,11 @@ import "package:esim_open_source/domain/util/resource.dart";
 class GetBundlesByCountriesParams {
   GetBundlesByCountriesParams({
     required this.countryCodes,
+    this.promoCandidates = false,
   });
 
   final String countryCodes;
+  final bool promoCandidates;
 }
 
 class GetBundlesByCountriesUseCase
@@ -27,6 +29,7 @@ class GetBundlesByCountriesUseCase
   ) async {
     return await repository.getBundlesByCountries(
       countryCodes: params.countryCodes,
+      promoCandidates: params.promoCandidates,
     );
   }
 }

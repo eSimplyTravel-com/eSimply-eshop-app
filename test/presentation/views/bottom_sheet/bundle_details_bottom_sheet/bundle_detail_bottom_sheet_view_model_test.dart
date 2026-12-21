@@ -1,10 +1,16 @@
+import "dart:async";
+
 import "package:esim_open_source/app/environment/app_environment.dart";
+import "package:esim_open_source/data/remote/responses/base_response_model_dto.dart";
 import "package:esim_open_source/domain/data/request/related_search.dart";
 import "package:esim_open_source/domain/data/response/auth/auth_response_model.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_assign_response_model.dart";
+import "package:esim_open_source/domain/data/response/bundles/bundle_category_response_model.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_exists_response.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_response_model.dart";
+import "package:esim_open_source/domain/data/response/bundles/country_response_model.dart";
 import "package:esim_open_source/domain/repository/api_auth_repository.dart";
+import "package:esim_open_source/domain/repository/api_bundles_repository.dart";
 import "package:esim_open_source/domain/repository/api_promotion_repository.dart";
 import "package:esim_open_source/domain/repository/api_user_repository.dart";
 import "package:esim_open_source/domain/repository/services/app_configuration_service.dart";
@@ -13,11 +19,14 @@ import "package:esim_open_source/domain/repository/services/payment_service.dart
 import "package:esim_open_source/domain/util/resource.dart";
 import "package:esim_open_source/presentation/enums/login_type.dart";
 import "package:esim_open_source/presentation/enums/payment_type.dart";
+import "package:esim_open_source/presentation/models/promo_plan.dart";
+import "package:esim_open_source/presentation/reactive_service/bundles_data_service.dart";
 import "package:esim_open_source/presentation/reactive_service/user_authentication_service.dart";
 import "package:esim_open_source/presentation/setup_bottom_sheet_ui.dart";
 import "package:esim_open_source/presentation/shared/in_app_redirection_heper.dart";
 import "package:esim_open_source/presentation/views/bottom_sheet/bundle_details_bottom_sheet/bundle_detail_bottom_sheet_view_model.dart";
 import "package:esim_open_source/presentation/views/pre_sign_in/login_view/login_view.dart";
+import "package:esim_open_source/translations/locale_keys.g.dart";
 import "package:flutter/material.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:mockito/mockito.dart";
@@ -151,7 +160,6 @@ Future<void> main() async {
     });
 
     test("updatePromoCodeView updates promo code state", () {
-      // Must set promoCodeController.text for updatePromoCodeView to apply changes
       viewModel.promoCodeController.text = "PROMO123";
 
       viewModel.updatePromoCodeView(
@@ -213,7 +221,6 @@ Future<void> main() async {
         )
         ..tempBundle = viewModel.bundle;
 
-      // Must set promoCodeController.text for updatePromoCodeView to apply changes
       viewModel.promoCodeController.text = "PROMO123";
 
       final BundleResponseModel updatedBundle = BundleResponseModel(
@@ -282,7 +289,6 @@ Future<void> main() async {
         )
         ..tempBundle = viewModel.bundle;
 
-      // Must set promoCodeController.text for updatePromoCodeView to apply changes
       viewModel.promoCodeController.text = "INVALID";
 
       when(
@@ -293,6 +299,7 @@ Future<void> main() async {
       ).thenAnswer(
         (_) async => Resource<BundleResponseModel?>.error(
           "Invalid promo code",
+          error: GeneralError(errorCode: 400, message: "Invalid promo code"),
         ),
       );
 
@@ -301,10 +308,11 @@ Future<void> main() async {
       expect(viewModel.bundle, equals(viewModel.tempBundle));
       expect(viewModel.promoCodeFieldEnabled, isTrue);
       expect(viewModel.promoCodeFieldColor, equals(Colors.red));
+      expect(viewModel.promoCountries, isNull);
+      expect(viewModel.promoCodeMessage, "Invalid promo code");
     });
 
-    test("validatePromoCode failure with referral clears and collapses",
-        () async {
+    test("forget an invalid saved code but keep the reason visible", () async {
       viewModel
         ..bundle = BundleResponseModel(
           bundleCode: "TEST_BUNDLE",
@@ -323,38 +331,743 @@ Future<void> main() async {
       ).thenAnswer(
         (_) async => Resource<BundleResponseModel?>.error(
           "Invalid referral code",
+          error: GeneralError(
+            message: "Invalid referral code",
+            errorCode: 400,
+            details: <String, dynamic>{"invalidSavedCode": true},
+          ),
         ),
       );
 
+      when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+          .thenReturn("invalid");
       await viewModel.validatePromoCode("INVALID", isReferral: true);
-
-      expect(viewModel.isPromoCodeExpanded, isFalse);
+      verify(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
+          .called(1);
+      expect(viewModel.promoCodeController.text, "INVALID");
+      expect(viewModel.promoCodeMessage, "Invalid referral code");
+      expect(viewModel.isPromoCodeExpanded, isTrue);
+      expect(viewModel.canRemoveSavedCode, isFalse);
       expect(viewModel.promoCodeFieldEnabled, isTrue);
     });
 
-    test("validatePromoCode cancel clears promo code", () async {
+    test("cancel restores the price and lets another code apply", () async {
+      when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+          .thenReturn("");
       viewModel
-        ..bundle = BundleResponseModel(
-          bundleCode: "TEST_BUNDLE",
-          price: 5,
-        )
-        ..tempBundle = BundleResponseModel(
-          bundleCode: "TEST_BUNDLE",
-          price: 10,
-        )
-        ..promoCodeFieldEnabled = false;
-      viewModel.promoCodeController.text = "PROMO123";
+        ..bundle = BundleResponseModel(bundleCode: "TEST", price: 10)
+        ..tempBundle = viewModel.bundle
+        ..onViewModelReady();
+      for (final String code in <String>["FIRST", "SECOND"]) {
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: code,
+            bundleCode: "TEST",
+          ),
+        ).thenAnswer(
+          (_) async => Resource<BundleResponseModel?>.success(
+            BundleResponseModel(bundleCode: "TEST", price: 0),
+            message: "Applied",
+          ),
+        );
+        viewModel.promoCodeController.text = code;
+        await viewModel.validatePromoCode(code);
+        expect(viewModel.bundle?.price, 0);
+        expect(viewModel.promoCodeFieldEnabled, isFalse);
+        expect(viewModel.promoCountries, isNull);
 
-      await viewModel.validatePromoCode("PROMO123");
+        await viewModel.validatePromoCode(code);
+        expect(viewModel.bundle?.price, 10);
+        expect(viewModel.promoCodeController.text, isEmpty);
+        expect(viewModel.promoCodeFieldEnabled, isTrue);
+        expect(viewModel.promoCodeMessage, isEmpty);
+        expect(viewModel.promoCodeFieldColor, isNull);
+        verify(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: code,
+            bundleCode: "TEST",
+          ),
+        ).called(1);
+      }
+    });
 
-      expect(viewModel.bundle, equals(viewModel.tempBundle));
-      expect(viewModel.promoCodeController.text, isEmpty);
-      // promoCodeFieldEnabled is reset via updatePromoCodeView which requires
-      // non-empty text, but text is cleared first in cancel flow, so we verify
-      // the field was re-enabled by checking promoCodeFieldEnabled directly
-      // Note: updatePromoCodeView guard condition checks text, but in cancel flow
-      // the field is re-enabled as part of the reset logic
-      expect(viewModel.promoCodeFieldEnabled, isFalse);
+    group("select a country for the free 1 GB code", () {
+      final CountryResponseModel france = CountryResponseModel(
+        id: "tag-fr",
+        country: "France",
+        iso3Code: "FRA",
+      );
+      final BundleResponseModel initial =
+          BundleResponseModel(bundleCode: "EU", price: 10);
+      BundleResponseModel plan({
+        double price = 3,
+        String size = "1 GB",
+        String type = "COUNTRY",
+        String code = "FR1",
+        bool unlimited = false,
+        CountryResponseModel? destination,
+      }) =>
+          BundleResponseModel(
+            bundleCode: code,
+            price: price,
+            gprsLimitDisplay: size,
+            unlimited: unlimited,
+            countCountries: 1,
+            countries: <CountryResponseModel>[destination ?? france],
+            bundleCategory: BundleCategoryResponseModel(type: type),
+          );
+      void catalog(List<BundleResponseModel> plans) {
+        when(
+          locator<ApiBundlesRepository>().getBundlesByCountries(
+            countryCodes: "tag-fr",
+            promoCandidates: true,
+          ),
+        ).thenAnswer(
+          (_) async => Resource<List<BundleResponseModel>>.success(
+            plans,
+            message: null,
+          ),
+        );
+      }
+
+      void validation(Resource<BundleResponseModel?> result) {
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "FR1",
+          ),
+        ).thenAnswer((_) async => result);
+      }
+
+      setUp(() async {
+        when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+            .thenReturn("");
+        when(locator<BundlesDataService>().countries)
+            .thenReturn(<CountryResponseModel>[
+          france,
+          CountryResponseModel(
+            id: "tag-be",
+            iso3Code: "BEL",
+            country: "Belgium",
+          ),
+        ]);
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "EU",
+          ),
+        ).thenAnswer(
+          (_) async => Resource<BundleResponseModel?>.error(
+            "Wrong plan",
+            error: GeneralError(
+              message: "Wrong plan",
+              details: <String, dynamic>{
+                "free1gbCountries": <String>["BEL", "FRA"],
+              },
+            ),
+          ),
+        );
+        viewModel
+          ..bundle = initial
+          ..tempBundle = initial
+          ..region = RegionRequestModel(regionName: "Europe")
+          ..onViewModelReady()
+          ..updateSupplyConsentSelection();
+        viewModel.promoCodeController.text = " free ";
+        await viewModel.validatePromoCode(" free ");
+        catalog(<BundleResponseModel>[plan()]);
+        validation(
+          Resource<BundleResponseModel?>.success(
+            plan(price: 0),
+            message: "Applied",
+          ),
+        );
+      });
+
+      test(
+          "two Apply taps send one request and a stale plan cannot overwrite checkout",
+          () async {
+        final Completer<Resource<BundleResponseModel?>> pending =
+            Completer<Resource<BundleResponseModel?>>();
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "EU",
+          ),
+        ).thenAnswer((_) => pending.future);
+        clearInteractions(mockApiPromotionRepository);
+        final Future<void> first = viewModel.validatePromoCode("FREE");
+        await viewModel.validatePromoCode("FREE");
+        expect(viewModel.isPurchaseButtonEnabled, isFalse);
+        verify(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "EU",
+          ),
+        ).called(1);
+        final BundleResponseModel replacement = plan(price: 0);
+        viewModel.bundle = replacement;
+        pending.complete(Resource<BundleResponseModel?>.error("Late error"));
+        await first;
+        expect(viewModel.bundle, same(replacement));
+        expect(viewModel.isBusy, isFalse);
+      });
+
+      test("editing away and back invalidates a delayed response", () async {
+        final Future<void> applying = viewModel.validatePromoCode("FREE");
+        viewModel.promoCodeController.text = "NEW";
+        viewModel.promoCodeController.text = "FREE";
+        await applying;
+        expect(viewModel.promoCountries, isNull);
+        expect(viewModel.promoCodeMessage, isEmpty);
+      });
+
+      test("removing a free code requires fresh consent for the paid price",
+          () async {
+        final PromoPlan selected =
+            (await viewModel.loadPromoPlan(france)).data!;
+        viewModel
+          ..applyPromoPlan(selected)
+          ..updateSupplyConsentSelection();
+        expect(viewModel.isPurchaseButtonEnabled, isTrue);
+        await viewModel.validatePromoCode("FREE");
+        expect(viewModel.bundle?.price, 3);
+        expect(viewModel.isSupplyConsentChecked, isFalse);
+        expect(viewModel.isPurchaseButtonEnabled, isFalse);
+      });
+
+      for (final int status in <int>[-1, 400, 429, 503]) {
+        test("stored code survives validation error $status and retries",
+            () async {
+          when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+              .thenReturn("free");
+          when(
+            mockApiPromotionRepository.validatePromoCode(
+              promoCode: "FREE",
+              bundleCode: "EU",
+            ),
+          ).thenAnswer(
+            (_) async => Resource<BundleResponseModel?>.error(
+              "Cannot check capacity",
+              error: GeneralError(
+                message: "Cannot check capacity",
+                errorCode: status,
+              ),
+            ),
+          );
+          await viewModel.validatePromoCode("free", isReferral: true);
+          expect(viewModel.bundle, same(initial));
+          expect(viewModel.promoCodeController.text, "FREE");
+          expect(viewModel.isPromoCodeExpanded, isTrue);
+          expect(viewModel.canRemoveSavedCode, isTrue);
+          expect(
+            viewModel.promoCodeMessage,
+            status == 400 || status == 429
+                ? "Cannot check capacity"
+                : LocaleKeys.promoCodeView_validationError,
+          );
+          verifyNever(
+            mockLocalStorageService.remove(LocalStorageKeys.referralCode),
+          );
+          when(
+            mockApiPromotionRepository.validatePromoCode(
+              promoCode: "FREE",
+              bundleCode: "EU",
+            ),
+          ).thenAnswer(
+            (_) async => Resource<BundleResponseModel?>.success(
+              BundleResponseModel(bundleCode: "EU", price: 5),
+              message: "Applied",
+            ),
+          );
+          await viewModel.validatePromoCode(viewModel.promoCodeController.text);
+          expect(viewModel.bundle?.price, 5);
+          expect(viewModel.canRemoveSavedCode, isFalse);
+        });
+      }
+
+      test("pasting a prefix over the saved code then clearing keeps the link",
+          () async {
+        when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+            .thenReturn("free");
+        await viewModel.validatePromoCode("free", isReferral: true);
+        viewModel.promoCodeController
+          ..selection = const TextSelection(baseOffset: 0, extentOffset: 4)
+          ..value = const TextEditingValue(
+            text: "FRE",
+            selection: TextSelection.collapsed(offset: 3),
+          )
+          ..clear();
+        verifyNever(
+          mockLocalStorageService.remove(LocalStorageKeys.referralCode),
+        );
+      });
+
+      test("a typed code never shows a transport exception", () async {
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "EU",
+          ),
+        ).thenAnswer(
+          (_) async => Resource<BundleResponseModel?>.error(
+            "SocketException: example",
+            error: GeneralError(
+              message: "SocketException: example",
+              errorCode: -1,
+            ),
+          ),
+        );
+        await viewModel.validatePromoCode("FREE");
+        expect(
+          viewModel.promoCodeMessage,
+          LocaleKeys.promoCodeView_validationError,
+        );
+        expect(viewModel.promoCodeFieldEnabled, isTrue);
+      });
+
+      test("cashback with an unchanged displayed total retains consent",
+          () async {
+        viewModel.bundle = viewModel.tempBundle = BundleResponseModel(
+          bundleCode: "EU",
+          price: 4.50849,
+          priceDisplay: "4.51 EUR",
+        );
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "EU",
+          ),
+        ).thenAnswer(
+          (_) async => Resource<BundleResponseModel?>.success(
+            BundleResponseModel(
+              bundleCode: "EU",
+              price: 4.50947,
+              priceDisplay: "4.51 EUR",
+            ),
+            message: "Cashback applied",
+          ),
+        );
+        await viewModel.validatePromoCode("FREE");
+        expect(viewModel.promoCodeMessage, "Cashback applied");
+        expect(viewModel.isSupplyConsentChecked, isTrue);
+        await viewModel.validatePromoCode("FREE");
+        expect(viewModel.isSupplyConsentChecked, isTrue);
+      });
+
+      test("backspacing through the saved code dismisses it", () async {
+        when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+            .thenReturn("free");
+        when(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
+            .thenAnswer((_) async => true);
+        await viewModel.validatePromoCode("free", isReferral: true);
+        viewModel.promoCodeController.selection =
+            const TextSelection.collapsed(offset: 4);
+        for (final String text in <String>["FRE", "FR", "F"]) {
+          viewModel.promoCodeController.value = TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          );
+        }
+        verifyNever(
+          mockLocalStorageService.remove(LocalStorageKeys.referralCode),
+        );
+        viewModel.promoCodeController.clear();
+        verify(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
+            .called(1);
+      });
+
+      test("clearing a mismatched code forgets only the original saved link",
+          () async {
+        when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+            .thenReturn("free");
+        when(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
+            .thenAnswer((_) async => true);
+        await viewModel.validatePromoCode("free", isReferral: true);
+        viewModel.promoCodeController.clear();
+        verify(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
+            .called(1);
+        expect(viewModel.promoCountries, isNull);
+        expect(viewModel.canRemoveSavedCode, isFalse);
+        await viewModel.validatePromoCode("free", isReferral: true);
+        when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+            .thenReturn("NEW");
+        viewModel.removeSavedCode();
+        verifyNever(
+          mockLocalStorageService.remove(LocalStorageKeys.referralCode),
+        );
+        expect(viewModel.isPromoCodeExpanded, isFalse);
+        expect(viewModel.bundle, same(initial));
+      });
+
+      test("a stored partner code keeps guidance until explicitly removed",
+          () async {
+        when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+            .thenReturn("free");
+        when(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
+            .thenAnswer((_) async => true);
+        viewModel.promoCodeController.clear();
+        await viewModel.validatePromoCode("free", isReferral: true);
+        expect(viewModel.isPromoCodeExpanded, isTrue);
+        expect(viewModel.promoCodeController.text, "FREE");
+        expect(viewModel.promoCountries, contains(france));
+        verifyNever(
+          mockLocalStorageService.remove(LocalStorageKeys.referralCode),
+        );
+        viewModel.applyPromoPlan((await viewModel.loadPromoPlan(france)).data!);
+        await viewModel.validatePromoCode("FREE");
+        verify(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
+            .called(1);
+      });
+
+      test(
+          "an ordinary stored referral is removed without touching a newer link",
+          () async {
+        viewModel
+          ..bundle = plan()
+          ..tempBundle = viewModel.bundle;
+        when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+            .thenReturn("FREE");
+        when(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
+            .thenAnswer((_) async => true);
+        await viewModel.validatePromoCode("FREE", isReferral: true);
+        await viewModel.validatePromoCode("FREE");
+        verify(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
+            .called(1);
+        await viewModel.validatePromoCode("FREE", isReferral: true);
+        when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+            .thenReturn("NEW");
+        await viewModel.validatePromoCode("FREE");
+        verifyNever(
+          mockLocalStorageService.remove(LocalStorageKeys.referralCode),
+        );
+      });
+
+      test("invalid success payloads leave the original plan editable",
+          () async {
+        for (final BundleResponseModel? invalid in <BundleResponseModel?>[
+          null,
+          BundleResponseModel(bundleCode: "EU"),
+          BundleResponseModel(bundleCode: "EU", price: -1),
+          plan(price: 0),
+        ]) {
+          when(
+            mockApiPromotionRepository.validatePromoCode(
+              promoCode: "FREE",
+              bundleCode: "EU",
+            ),
+          ).thenAnswer(
+            (_) async => Resource<BundleResponseModel?>.success(
+              invalid,
+              message: null,
+            ),
+          );
+          await viewModel.validatePromoCode("FREE");
+          expect(viewModel.bundle, same(initial));
+          expect(viewModel.promoCodeFieldEnabled, isTrue);
+          expect(viewModel.promoCodeMessage, isNotEmpty);
+          expect(viewModel.isBusy, isFalse);
+        }
+      });
+
+      test(
+          "skip duplicate plans and try a second qualifying bundle only on plan refusals",
+          () async {
+        final BundleResponseModel other = plan(code: "FR2");
+        catalog(<BundleResponseModel>[plan(), plan(), other]);
+        validation(
+          Resource<BundleResponseModel?>.error(
+            "Wrong bundle",
+            error: GeneralError(
+              message: "Wrong bundle",
+              errorCode: 400,
+              details: <String, dynamic>{
+                "free1gbCountries": <String>["FRA"],
+              },
+            ),
+          ),
+        );
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "FR2",
+          ),
+        ).thenAnswer(
+          (_) async => Resource<BundleResponseModel?>.success(
+            plan(code: "FR2", price: 0),
+            message: null,
+          ),
+        );
+        final Resource<PromoPlan> result =
+            await viewModel.loadPromoPlan(france);
+        expect(result.data?.original, same(other));
+        expect(result.data?.discounted.price, 0);
+        verify(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "FR1",
+          ),
+        ).called(1);
+        verify(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "FR2",
+          ),
+        ).called(1);
+        for (final int status in <int>[503, 400]) {
+          validation(
+            Resource<BundleResponseModel?>.error(
+              "Stop",
+              error: GeneralError(message: "Stop", errorCode: status),
+            ),
+          );
+          expect((await viewModel.loadPromoPlan(france)).data, isNull);
+          verifyNever(
+            mockApiPromotionRepository.validatePromoCode(
+              promoCode: "FREE",
+              bundleCode: "FR2",
+            ),
+          );
+        }
+      });
+
+      test(
+          "cold cache can select a server destination without exposing other countries",
+          () async {
+        when(locator<BundlesDataService>().countries).thenReturn(null);
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "EU",
+          ),
+        ).thenAnswer(
+          (_) async => Resource<BundleResponseModel?>.error(
+            "Wrong",
+            error: GeneralError(
+              message: "Wrong",
+              details: <String, dynamic>{
+                "free1gbCountries": <String>["FRA", "BEL", "ITA"],
+                "free1gbDestinations": <String, dynamic>{
+                  "FRA": <String, String>{
+                    "id": "tag-fr",
+                    "country": "France",
+                  },
+                  "ITA": <String, String>{"id": "", "country": "Italy"},
+                  "AUS": <String, String>{
+                    "id": "tag-au",
+                    "country": "Australia",
+                  },
+                },
+              },
+            ),
+          ),
+        );
+        await viewModel.validatePromoCode("FREE");
+        final CountryResponseModel choice = viewModel.promoCountries!.single;
+        expect(choice.country, "France");
+        expect(
+          (await viewModel.loadPromoPlan(choice)).data?.discounted.price,
+          0,
+        );
+      });
+
+      test("no usable country IDs keeps Apply available for retry", () async {
+        when(locator<BundlesDataService>().countries).thenReturn(null);
+        await viewModel.validatePromoCode("FREE");
+        expect(viewModel.promoCountries, isNull);
+        expect(viewModel.promoCodeFieldEnabled, isTrue);
+        expect(viewModel.promoCodeMessage, isNotEmpty);
+      });
+
+      test("switch only after selection and restore the new price on removal",
+          () async {
+        final BundleResponseModel original = plan(size: "1024 MB");
+        catalog(<BundleResponseModel>[
+          plan(type: "REGION", code: "EU1"),
+          plan(size: "10 GB", code: "FR10"),
+          plan(unlimited: true, code: "UNL"),
+          plan(destination: CountryResponseModel(iso3Code: "ITA"), code: "IT1"),
+          original,
+        ]);
+        final Resource<PromoPlan> result =
+            await viewModel.loadPromoPlan(france);
+        expect(viewModel.bundle, initial);
+        expect(viewModel.isSupplyConsentChecked, isTrue);
+        viewModel.applyPromoPlan(result.data!);
+        expect(viewModel.bundle?.bundleCode, "FR1");
+        expect(viewModel.bundle?.price, 0);
+        expect(viewModel.region, isNull);
+        expect(viewModel.countriesList?.single.isoCode, "FRA");
+        expect(viewModel.promoCountries, isNull);
+        expect(viewModel.promoCodeFieldEnabled, isFalse);
+        expect(viewModel.promoCodeMessage, isNotEmpty);
+        expect(viewModel.isPurchaseButtonEnabled, isFalse);
+        await viewModel.validatePromoCode(" free ");
+        expect(viewModel.bundle, original);
+        expect(viewModel.promoCodeController.text, isEmpty);
+        expect(viewModel.promoCodeFieldEnabled, isTrue);
+      });
+
+      test("a size mismatch puts the selected country first", () async {
+        expect(viewModel.promoCountries?.first.iso3Code, "BEL");
+        viewModel
+          ..bundle = plan(code: "EU", size: "3 GB")
+          ..tempBundle = viewModel.bundle;
+        await viewModel.validatePromoCode(" free ");
+        expect(viewModel.promoCountries?.first, france);
+      });
+
+      test("no qualifying plan is distinct from a failed lookup", () async {
+        when(
+          locator<ApiBundlesRepository>().getBundlesByCountries(
+            countryCodes: "tag-fr",
+            promoCandidates: true,
+          ),
+        ).thenAnswer(
+          (_) async => Resource<List<BundleResponseModel>>.error("timeout"),
+        );
+        expect(
+          (await viewModel.loadPromoPlan(france)).message,
+          LocaleKeys.promoCodeView_planError,
+        );
+        catalog(<BundleResponseModel>[]);
+        expect(
+          (await viewModel.loadPromoPlan(france)).message,
+          LocaleKeys.promoCodeView_noPlan,
+        );
+        catalog(<BundleResponseModel>[plan()]);
+        validation(
+          Resource<BundleResponseModel?>.error(
+            "Wrong ID",
+            error: GeneralError(
+              message: "Wrong ID",
+              errorCode: 400,
+              details: <String, dynamic>{
+                "free1gbCountries": <String>["FRA"],
+              },
+            ),
+          ),
+        );
+        expect(
+          (await viewModel.loadPromoPlan(france)).message,
+          LocaleKeys.promoCodeView_noPlan,
+        );
+        expect(viewModel.bundle, same(initial));
+      });
+
+      test("an unavailable plan leaves checkout intact and allows retry",
+          () async {
+        catalog(<BundleResponseModel>[plan(size: "100 MB")]);
+        expect((await viewModel.loadPromoPlan(france)).data, isNull);
+        verifyNever(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "FR1",
+          ),
+        );
+        expect(viewModel.bundle, initial);
+        expect(viewModel.promoCountries, contains(france));
+        catalog(<BundleResponseModel>[plan(size: "1,0 GB")]);
+        expect((await viewModel.loadPromoPlan(france)).data, isNotNull);
+      });
+
+      test("a rejected, paid or substituted plan cannot replace checkout",
+          () async {
+        validation(
+          Resource<BundleResponseModel?>.error(
+            "Already used",
+            error: GeneralError(message: "Already used", errorCode: 400),
+          ),
+        );
+        final Resource<PromoPlan> rejected =
+            await viewModel.loadPromoPlan(france);
+        expect(rejected.message, "Already used");
+        expect(rejected.data, isNull);
+        expect(viewModel.promoCountries, isNull);
+        expect(viewModel.promoCodeMessage, "Already used");
+        await viewModel.validatePromoCode("FREE");
+        expect(viewModel.promoCountries, contains(france));
+        for (final BundleResponseModel unsafe in <BundleResponseModel>[
+          plan(price: 1),
+          plan(price: 0, code: "OTHER"),
+          plan(price: 0, destination: CountryResponseModel(iso3Code: "ITA")),
+        ]) {
+          validation(
+            Resource<BundleResponseModel?>.success(unsafe, message: null),
+          );
+          expect((await viewModel.loadPromoPlan(france)).data, isNull);
+        }
+        expect(viewModel.bundle, initial);
+        expect(viewModel.promoCodeFieldEnabled, isTrue);
+      });
+
+      test("editing a code invalidates a pending selection", () async {
+        final Resource<PromoPlan> result =
+            await viewModel.loadPromoPlan(france);
+        viewModel.promoCodeController.text = "NEW";
+        viewModel.promoCodeController.text = "FREE";
+        await viewModel.validatePromoCode("FREE");
+        viewModel.applyPromoPlan(result.data!);
+        expect(viewModel.bundle, initial);
+        expect(viewModel.promoCodeFieldEnabled, isTrue);
+      });
+    });
+
+    test("a plan mismatch uses the returned countries until the code changes",
+        () async {
+      when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+          .thenReturn("");
+      when(locator<BundlesDataService>().countries).thenReturn(
+        <CountryResponseModel>[
+          CountryResponseModel(country: "Australia", iso3Code: "AUS"),
+          CountryResponseModel(
+            id: "tag-us",
+            country: "United States",
+            iso3Code: "USA",
+          ),
+          CountryResponseModel(
+            id: "tag-fr",
+            country: "France",
+            iso3Code: "FRA",
+          ),
+        ],
+      );
+      viewModel
+        ..bundle = BundleResponseModel(bundleCode: "TEST", price: 10)
+        ..tempBundle = viewModel.bundle
+        ..onViewModelReady();
+      final ResponseMainDto<BundleResponseModel> reply =
+          ResponseMainDto<BundleResponseModel>.fromJson(
+        statusCode: 400,
+        response: '{"responseCode":400,"message":"Wrong plan","data":null,'
+            '"errorDetails":{"free1gbCountries":["USA","FRA","USA","ITA"]}}',
+        fromJson: null,
+      );
+      when(
+        mockApiPromotionRepository.validatePromoCode(
+          promoCode: "FREE",
+          bundleCode: "TEST",
+        ),
+      ).thenAnswer(
+        (_) => responseToResource<BundleResponseModel, BundleResponseModel?>(
+          reply,
+          (BundleResponseModel data) => data,
+        ),
+      );
+      viewModel.promoCodeController.text = "free";
+      await viewModel.validatePromoCode("free");
+      expect(viewModel.bundle?.price, 10);
+      expect(viewModel.promoCodeFieldEnabled, isTrue);
+      expect(
+        viewModel.promoCountries?.map((CountryResponseModel c) => c.country),
+        <String>["France", "United States"],
+      );
+      viewModel.promoCodeController.selection =
+          const TextSelection.collapsed(offset: 1);
+      expect(viewModel.promoCountries, isNotNull);
+      viewModel.promoCodeController.text = "OTHER";
+      expect(viewModel.promoCountries, isNull);
+      expect(viewModel.promoCodeMessage, isEmpty);
     });
 
     test(
@@ -443,6 +1156,7 @@ Future<void> main() async {
         (_) async => SheetResponse<EmptyBottomSheetResponse>(),
       );
 
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       verify(
@@ -458,7 +1172,6 @@ Future<void> main() async {
       viewModel.promoCodeFieldEnabled = true;
       expect(viewModel.promoCodeFieldIcon, equals(Icons.error_outline));
 
-      // Must set promoCodeController.text for updatePromoCodeView to apply changes
       viewModel.promoCodeController.text = "PROMO123";
 
       viewModel.updatePromoCodeView(
@@ -477,11 +1190,17 @@ Future<void> main() async {
 
       newViewModel.onViewModelReady();
 
-      expect(newViewModel.emailController.hasListeners, isTrue);
-      expect(newViewModel.promoCodeController.hasListeners, isTrue);
+      int changes = 0;
+      newViewModel.addListener(() => changes++);
+      newViewModel.emailController.text = "invalid";
+      expect(changes, greaterThan(0));
+      changes = 0;
+      newViewModel.promoCodeController.text = "CODE";
+      expect(changes, greaterThan(0));
     });
 
-    test("onViewModelReady with referral code validates promo", () {
+    test("onViewModelReady applies a stored referral when logged in", () async {
+      when(mockUserAuthenticationService.isUserLoggedIn).thenReturn(true);
       final BundleDetailBottomSheetViewModel newViewModel =
           BundleDetailBottomSheetViewModel()
             ..bundle = BundleResponseModel(
@@ -506,7 +1225,10 @@ Future<void> main() async {
 
       newViewModel.onViewModelReady();
 
-      expect(newViewModel.emailController.hasListeners, isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(newViewModel.bundle?.price, 5);
+      expect(newViewModel.promoCodeController.text, "REF123");
+      expect(newViewModel.promoCountries, isNull);
     });
 
     test(
@@ -588,7 +1310,6 @@ Future<void> main() async {
       final String buttonTextEnabled = viewModel.promoCodeButtonText;
       expect(buttonTextEnabled, isNotEmpty);
 
-      // Must set promoCodeController.text for updatePromoCodeView to apply changes
       viewModel.promoCodeController.text = "PROMO123";
 
       viewModel.updatePromoCodeView(isEnabled: false);
@@ -599,8 +1320,10 @@ Future<void> main() async {
 
     test("isPromoCodeEnabled returns environment setting", () {
       final bool isEnabled = viewModel.isPromoCodeEnabled;
-      expect(isEnabled,
-          equals(AppEnvironment.appEnvironmentHelper.enablePromoCode));
+      expect(
+        isEnabled,
+        equals(AppEnvironment.appEnvironmentHelper.enablePromoCode),
+      );
     });
 
     test("promoLoginTapped opens login with a redirection back to the plan",
@@ -744,6 +1467,7 @@ Future<void> main() async {
       );
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify compatible sheet was shown
@@ -825,6 +1549,7 @@ Future<void> main() async {
       );
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify bundle exists check was called
@@ -846,6 +1571,76 @@ Future<void> main() async {
           bearerToken: anyNamed("bearerToken"),
         ),
       ).called(1);
+    });
+
+    test("removing a discount during wallet refresh cancels the order",
+        () async {
+      final BuildContext context =
+          MaterialApp(home: Container()).createElement();
+      when(mockUserAuthenticationService.isUserLoggedIn).thenReturn(true);
+      when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+          .thenReturn("");
+      viewModel
+        ..bundle = BundleResponseModel(bundleCode: "X", price: 10)
+        ..tempBundle = viewModel.bundle;
+      viewModel.promoCodeController.text = "HALF";
+      when(
+        mockApiPromotionRepository.validatePromoCode(
+          promoCode: "HALF",
+          bundleCode: "X",
+        ),
+      ).thenAnswer(
+        (_) async => Resource<BundleResponseModel?>.success(
+          BundleResponseModel(bundleCode: "X", price: 5),
+          message: "Applied",
+        ),
+      );
+      await viewModel.validatePromoCode("HALF");
+      viewModel.updateSupplyConsentSelection();
+      expect(viewModel.bundle?.price, 5);
+      when(
+        mockBottomSheetService.showCustomSheet(
+          enableDrag: anyNamed("enableDrag"),
+          isScrollControlled: anyNamed("isScrollControlled"),
+          variant: anyNamed("variant"),
+        ),
+      ).thenAnswer(
+        (_) async => SheetResponse<EmptyBottomSheetResponse>(confirmed: true),
+      );
+      when(mockApiUserRepository.getBundleExists(code: "X")).thenAnswer(
+        (_) async => Resource<BundleExistsResponse?>.success(
+          BundleExistsResponse(exists: false),
+          message: null,
+        ),
+      );
+      when(mockAppConfigurationService.getPaymentTypes)
+          .thenReturn(<PaymentType>[PaymentType.wallet, PaymentType.card]);
+      final Completer<void> started = Completer<void>();
+      final Completer<Resource<AuthResponseModel?>> pending =
+          Completer<Resource<AuthResponseModel?>>();
+      when(mockApiAuthRepository.getUserInfo()).thenAnswer((_) {
+        started.complete();
+        return pending.future;
+      });
+      final Future<void> checkout = viewModel.buyNowPressed(context);
+      await started.future;
+      await viewModel.validatePromoCode("HALF");
+      expect(viewModel.bundle?.price, 10);
+      expect(viewModel.isSupplyConsentChecked, isFalse);
+      pending
+          .complete(Resource<AuthResponseModel?>.error("Wallet unavailable"));
+      await checkout;
+      verifyNever(
+        mockApiUserRepository.assignBundle(
+          bundleCode: anyNamed("bundleCode"),
+          promoCode: anyNamed("promoCode"),
+          referralCode: anyNamed("referralCode"),
+          affiliateCode: anyNamed("affiliateCode"),
+          paymentType: anyNamed("paymentType"),
+          relatedSearch: anyNamed("relatedSearch"),
+          bearerToken: anyNamed("bearerToken"),
+        ),
+      );
     });
 
     test(
@@ -923,6 +1718,7 @@ Future<void> main() async {
       );
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify getUserInfo was called to refresh wallet balance
@@ -1003,6 +1799,7 @@ Future<void> main() async {
       );
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify getUserInfo was called and failed
@@ -1085,6 +1882,7 @@ Future<void> main() async {
       );
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // The flow should continue but wallet should be removed from payment options
@@ -1173,6 +1971,7 @@ Future<void> main() async {
           .thenAnswer((_) async => true);
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify bundle exists check was called
@@ -1280,6 +2079,7 @@ Future<void> main() async {
           .thenAnswer((_) async => true);
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify bundle exists check was called
@@ -1404,6 +2204,7 @@ Future<void> main() async {
           .thenAnswer((_) async => true);
 
       // Call the method - it will now complete the full flow
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify bundle exists check was called
@@ -1535,6 +2336,7 @@ Future<void> main() async {
         (_) async => SheetResponse<EmptyBottomSheetResponse>(),
       );
 
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify that no further API calls were made
@@ -1584,6 +2386,7 @@ Future<void> main() async {
       );
 
       // Validation happens, we just verify the method completes
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify sheet was shown (validation occurred)
@@ -1629,7 +2432,6 @@ Future<void> main() async {
     });
 
     test("promoCodeMessage and promoCodeFieldColor can be updated", () {
-      // Must set promoCodeController.text for updatePromoCodeView to apply changes
       viewModel.promoCodeController.text = "PROMO123";
 
       viewModel.updatePromoCodeView(

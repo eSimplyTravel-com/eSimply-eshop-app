@@ -15,7 +15,10 @@ abstract interface class ApiBundlesRepository {
 
   FutureOr<dynamic> getBundlesByRegion({required String regionCode});
 
-  FutureOr<dynamic> getBundlesByCountries({required String countryCodes});
+  FutureOr<dynamic> getBundlesByCountries({
+    required String countryCodes,
+    bool promoCandidates = false,
+  });
 
   Stream<BundleServicesStreamModel> get homeDataStream;
 

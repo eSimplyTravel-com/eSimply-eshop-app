@@ -47,6 +47,9 @@ class ResponseMainDto<T> {
     _totalCount = jsonConvert.convert<int?>(json["totalCount"]);
     _responseCode = jsonConvert.convert<int?>(json["responseCode"]);
     _developerMessage = jsonConvert.convert<String?>(json["developerMessage"]);
+    if (json["errorDetails"] case final Map<String, dynamic> details) {
+      _errorDetails = details;
+    }
 
     if (json["data"] != null) {
       if (fromJson != null) {
@@ -65,6 +68,7 @@ class ResponseMainDto<T> {
   int? _statusCode;
   int? _responseCode;
   String? _developerMessage;
+  Map<String, dynamic>? _errorDetails;
 
   T get dataOfType {
     return data as T;
@@ -85,6 +89,8 @@ class ResponseMainDto<T> {
   int? get responseCode => _responseCode;
 
   String? get developerMessage => _developerMessage;
+
+  Map<String, dynamic>? get errorDetails => _errorDetails;
 }
 
 //Response Main Base Request Model Exception

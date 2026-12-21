@@ -9,6 +9,7 @@ import "package:esim_open_source/domain/data/response/auth/auth_response_model.d
 import "package:esim_open_source/domain/data/response/bundles/bundle_assign_response_model.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_exists_response.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_response_model.dart";
+import "package:esim_open_source/domain/data/response/bundles/country_response_model.dart";
 import "package:esim_open_source/domain/repository/api_auth_repository.dart";
 import "package:esim_open_source/domain/repository/services/analytics_service.dart";
 import "package:esim_open_source/domain/repository/services/local_storage_service.dart";
@@ -133,6 +134,40 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
   String promoCodeMessage = "";
   bool promoCodeFieldEnabled = true;
   Color? promoCodeFieldColor;
+  List<CountryResponseModel>? _promoCountries;
+  List<CountryResponseModel>? get promoCountries => _promoCountries;
+
+  // The API supplies the offer's ISO3 list only after a plan mismatch.
+  // Use the same names and search aliases as On Land, even with a partial cache.
+  List<CountryResponseModel>? _resolvePromoCountries(GeneralError? error) {
+    final Object? codes = error?.details?["free1gbCountries"];
+    if (codes is! List || codes.isEmpty) {
+      return null;
+    }
+    final Set<String> allowed =
+        codes.whereType<String>().where(RegExp(r"^[A-Z]{3}$").hasMatch).toSet();
+    if (allowed.isEmpty) {
+      return null;
+    }
+    final Map<String, CountryResponseModel> catalog =
+        <String, CountryResponseModel>{
+      for (final CountryResponseModel country
+          in countries ?? <CountryResponseModel>[])
+        if (country.country?.isNotEmpty ?? false)
+          country.iso3Code?.toUpperCase() ?? "": country,
+    };
+    return allowed
+        .map(
+          (String code) =>
+              catalog[code] ??
+              CountryResponseModel(country: code, iso3Code: code),
+        )
+        .toList()
+      ..sort(
+        (CountryResponseModel a, CountryResponseModel b) =>
+            a.country!.compareTo(b.country!),
+      );
+  }
 
   IconData get promoCodeFieldIcon {
     if (promoCodeFieldEnabled) {
@@ -209,12 +244,10 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     Color? fieldColor,
     String message = "",
   }) {
-    if (_promoCodeController.text.isNotEmpty) {
-      promoCodeMessage = message;
-      promoCodeFieldColor = fieldColor;
-      promoCodeFieldEnabled = isEnabled;
-      notifyListeners();
-    }
+    promoCodeMessage = message;
+    promoCodeFieldColor = fieldColor;
+    promoCodeFieldEnabled = isEnabled;
+    notifyListeners();
   }
 
   void _validateForm() {
@@ -234,12 +267,16 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
   }
 
   void _onPromoCodeTextChanged() {
-    if (_promoCodeController.text.isEmpty && promoCodeMessage.isNotEmpty) {
+    if (promoCodeFieldEnabled && _promoCodeController.text != _lastPromoText) {
+      _promoCountries = null;
       promoCodeMessage = "";
       promoCodeFieldColor = null;
     }
+    _lastPromoText = _promoCodeController.text;
     notifyListeners();
   }
+
+  String _lastPromoText = "";
 
   String _validateEmailAddress(String text) {
     if (text.trim().isEmpty) {
@@ -699,12 +736,12 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     // This also fixes the old bug where the UNtrimmed value was stored on
     // _promoCode after the trimmed one was validated.
     final String normalizedCode = promoCode.trim().toUpperCase();
+    _promoCountries = null;
     if (!promoCodeFieldEnabled) {
       _promoCode = null;
       bundle = tempBundle;
       _promoCodeController.clear();
       updatePromoCodeView(isEnabled: true);
-      notifyListeners();
       return;
     }
 
@@ -717,6 +754,12 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
         bundleCode: bundle?.bundleCode ?? "",
       ),
     );
+
+    if (!isReferral &&
+        _promoCodeController.text.trim().toUpperCase() != normalizedCode) {
+      setViewState(ViewState.idle);
+      return;
+    }
 
     handleResponse(
       response,
@@ -742,6 +785,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
           _removePromoCodeFromLocalStorage();
           updatePromoCodeView(isEnabled: true);
         } else {
+          _promoCountries = _resolvePromoCountries(result.error);
           updatePromoCodeView(
             message: result.message ?? "",
             isEnabled: true,

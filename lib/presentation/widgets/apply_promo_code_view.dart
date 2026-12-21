@@ -1,4 +1,5 @@
 import "package:easy_localization/easy_localization.dart";
+import "package:esim_open_source/presentation/extensions/context_extension.dart";
 import "package:esim_open_source/presentation/previews/app_preview.dart";
 import "package:esim_open_source/presentation/shared/shared_styles.dart";
 import "package:esim_open_source/presentation/shared/ui_helpers.dart";
@@ -20,6 +21,7 @@ class ApplyPromoCode extends StatelessWidget {
     required this.callback,
     required this.isExpanded,
     required this.expandedCallBack,
+    this.guidance,
     super.key,
   });
 
@@ -31,6 +33,7 @@ class ApplyPromoCode extends StatelessWidget {
   final String buttonText;
   final bool isExpanded;
   final VoidCallback expandedCallBack;
+  final Widget? guidance;
   final Function(String callBack) callback;
 
   @override
@@ -54,11 +57,13 @@ class ApplyPromoCode extends StatelessWidget {
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: <Widget>[
-                  Text(
-                    LocaleKeys.promoCodeView_titleText.tr(),
-                    style: captionOneMediumTextStyle(
-                      context: context,
-                      fontColor: mainDarkTextColor(context: context),
+                  Flexible(
+                    child: Text(
+                      LocaleKeys.promoCodeView_titleText.tr(),
+                      style: captionOneMediumTextStyle(
+                        context: context,
+                        fontColor: mainDarkTextColor(context: context),
+                      ),
                     ),
                   ),
                   Icon(
@@ -81,7 +86,7 @@ class ApplyPromoCode extends StatelessWidget {
                           themeColor: themeColor,
                           textConfig: MainInputFieldTextConfig(
                             hintText: LocaleKeys.promoCodeView_titleText.tr(),
-                            errorMessage: message,
+                            errorMessage: guidance == null ? message : null,
                           ),
                           appearanceConfig: MainInputFieldAppearanceConfig(
                             backgroundColor:
@@ -97,23 +102,25 @@ class ApplyPromoCode extends StatelessWidget {
                             isReadOnly: !isFieldEnabled,
                           ),
                         ),
-                        //verticalSpaceSmall,
-                        MainButton(
-                          height: 38,
-                          hideShadows: true,
-                          title: buttonText,
-                          onPressed: () => callback.call(controller.text),
-                          isEnabled: controller.text.trim().isNotEmpty,
-                          themeColor: themeColor,
-                          enabledTextColor:
-                              mainWhiteTextColor(context: context),
-                          disabledTextColor:
-                              disabledMainButtonTextColor(context: context),
-                          disabledBackgroundColor:
-                              disabledMainButtonColor(context: context),
-                          enabledBackgroundColor:
-                              promoCodeButtonColor(context: context),
-                        ),
+                        guidance ??
+                            MainButton(
+                              height: 38,
+                              hideShadows: true,
+                              title: buttonText,
+                              onPressed: () {
+                                FocusScope.of(context).unfocus();
+                                callback.call(controller.text);
+                              },
+                              isEnabled: controller.text.trim().isNotEmpty,
+                              themeColor: themeColor,
+                              enabledTextColor: context.appColors.baseNavy,
+                              disabledTextColor:
+                                  disabledMainButtonTextColor(context: context),
+                              disabledBackgroundColor:
+                                  disabledMainButtonColor(context: context),
+                              enabledBackgroundColor:
+                                  promoCodeButtonColor(context: context),
+                            ),
                       ],
                     )
                   : const SizedBox.shrink(),
@@ -135,6 +142,7 @@ class ApplyPromoCode extends StatelessWidget {
         ),
       )
       ..add(ColorProperty("textFieldBorderColor", textFieldBorderColor))
+      ..add(DiagnosticsProperty<Widget>("guidance", guidance))
       ..add(DiagnosticsProperty<IconData>("textFieldIcon", textFieldIcon))
       ..add(DiagnosticsProperty<bool>("isFieldEnabled", isFieldEnabled))
       ..add(StringProperty("message", message))

@@ -1,0 +1,173 @@
+import "dart:convert";
+import "dart:io";
+
+import "package:easy_localization/easy_localization.dart";
+import "package:esim_open_source/domain/data/response/bundles/bundle_category_response_model.dart";
+import "package:esim_open_source/domain/data/response/bundles/bundle_response_model.dart";
+import "package:esim_open_source/domain/data/response/bundles/country_response_model.dart";
+import "package:esim_open_source/presentation/theme/theme_setup.dart";
+import "package:esim_open_source/presentation/widgets/apply_promo_code_view.dart";
+import "package:esim_open_source/presentation/widgets/promo_country_help.dart";
+import "package:esim_open_source/translations/locale_keys.g.dart";
+import "package:flutter/material.dart";
+import "package:flutter_test/flutter_test.dart";
+
+import "../../helpers/view_helper.dart";
+
+class _Translations extends AssetLoader {
+  @override
+  Future<Map<String, dynamic>> load(String path, Locale locale) async =>
+      jsonDecode(File("$path/${locale.languageCode}.json").readAsStringSync())
+          as Map<String, dynamic>;
+}
+
+Future<void> main() async {
+  await prepareTest();
+  setUp(setupTest);
+  tearDown(tearDownTest);
+  tearDownAll(tearDownAllTest);
+
+  final CountryResponseModel france =
+      CountryResponseModel(country: "France", iso3Code: "FRA");
+  final CountryResponseModel australia =
+      CountryResponseModel(country: "Australia", iso3Code: "AUS");
+
+  Future<void> render(
+    WidgetTester tester, {
+    String language = "en",
+    CountryResponseModel? selected,
+    bool expanded = true,
+    bool mismatch = true,
+  }) async {
+    tester.view.physicalSize = const Size(340, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final Locale locale = Locale(language);
+    final TextEditingController input = TextEditingController(text: "TEST");
+    addTearDown(input.dispose);
+    await tester.pumpWidget(
+      EasyLocalization(
+        supportedLocales: <Locale>[locale],
+        startLocale: locale,
+        saveLocale: false,
+        path: "assets/translations/open_source",
+        assetLoader: _Translations(),
+        child: Builder(
+          builder: (BuildContext context) => MaterialApp(
+            locale: context.locale,
+            supportedLocales: context.supportedLocales,
+            localizationsDelegates: context.localizationDelegates,
+            theme: getThemes().first,
+            home: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(15),
+                child: Builder(
+                  builder: (BuildContext context) => ApplyPromoCode(
+                    controller: input,
+                    buttonText: LocaleKeys.promoCodeView_buttonText.tr(),
+                    isFieldEnabled: true,
+                    textFieldIcon: Icons.error_outline,
+                    textFieldBorderColor: Colors.red,
+                    message: "Other error",
+                    callback: (String _) {},
+                    expandedCallBack: () {},
+                    isExpanded: expanded,
+                    guidance: mismatch
+                        ? PromoCountryHelp(
+                            countries: <CountryResponseModel>[
+                              france,
+                              for (int i = 0; i < 27; i++)
+                                CountryResponseModel(
+                                  country: "Test country $i",
+                                ),
+                              CountryResponseModel(
+                                country: "United States",
+                                iso3Code: "USA",
+                              ),
+                            ],
+                            plan: BundleResponseModel(
+                              bundleCategory: BundleCategoryResponseModel(
+                                type: selected == null ? "REGION" : "COUNTRY",
+                              ),
+                              countries: <CountryResponseModel>[
+                                if (selected != null) selected,
+                              ],
+                            ),
+                          )
+                        : null,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets("closed promo has no guidance", (WidgetTester tester) async {
+    await render(tester, expanded: false);
+    expect(find.byType(PromoCountryHelp), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets("ordinary errors keep their own message",
+      (WidgetTester tester) async {
+    await render(tester, mismatch: false);
+    expect(find.byType(PromoCountryHelp), findsNothing);
+    expect(find.text("Other error"), findsOneWidget);
+  });
+
+  testWidgets("an eligible destination gets a plan size hint",
+      (WidgetTester tester) async {
+    await render(tester, selected: france);
+    expect(find.textContaining("France is included"), findsOneWidget);
+    expect(find.textContaining("1 GB"), findsOneWidget);
+    expect(find.text("Other error"), findsNothing);
+  });
+
+  testWidgets("a regional plan gets the single-country rule",
+      (WidgetTester tester) async {
+    await render(tester);
+    expect(find.textContaining("single eligible country"), findsOneWidget);
+  });
+
+  for (final String language in <String>["en", "fr", "ar"]) {
+    testWidgets(
+        "search this code’s countries and return to checkout ($language)",
+        (WidgetTester tester) async {
+      await render(tester, language: language, selected: australia);
+      expect(find.textContaining("Australia"), findsOneWidget);
+      expect(find.text("Other error"), findsNothing);
+      expect(find.text(LocaleKeys.promoCodeView_buttonText.tr()), findsNothing);
+      final Finder link = find.text(LocaleKeys.promoCodeView_seeCountries.tr());
+      await tester.tap(link);
+      await tester.pumpAndSettle();
+      expect(find.text("France"), findsOneWidget);
+
+      expect(find.text("Australia"), findsNothing);
+      final Finder search = find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(TextField),
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 280);
+      await tester.enterText(search, "USA");
+      await tester.pumpAndSettle();
+      expect(find.text("United States"), findsOneWidget);
+      expect(find.text("France"), findsNothing);
+      await tester.enterText(search, "Australia");
+      await tester.pumpAndSettle();
+      expect(
+        find.text(LocaleKeys.promoCodeView_noMatches.tr()),
+        findsOneWidget,
+      );
+      tester.view.resetViewInsets();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(CloseButton));
+      await tester.pumpAndSettle();
+      expect(find.text("TEST"), findsOneWidget);
+      expect(link, findsOneWidget);
+    });
+  }
+}

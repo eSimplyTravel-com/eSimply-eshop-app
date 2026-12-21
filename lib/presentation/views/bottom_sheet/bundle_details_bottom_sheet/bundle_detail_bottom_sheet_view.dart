@@ -20,6 +20,7 @@ import "package:esim_open_source/presentation/widgets/main_button.dart";
 import "package:esim_open_source/presentation/widgets/main_input_field.dart";
 import "package:esim_open_source/presentation/widgets/my_phone_input.dart";
 import "package:esim_open_source/presentation/widgets/padding_widget.dart";
+import "package:esim_open_source/presentation/widgets/promo_country_help.dart";
 import "package:esim_open_source/presentation/widgets/supported_countries_card.dart";
 import "package:esim_open_source/presentation/widgets/unlimited_data_widget.dart";
 import "package:esim_open_source/translations/locale_keys.g.dart";
@@ -224,6 +225,12 @@ class BundleDetailBottomSheetView extends StatelessWidget {
         buttonText: viewModel.promoCodeButtonText,
         controller: viewModel.promoCodeController,
         isExpanded: viewModel.isPromoCodeExpanded,
+        guidance: viewModel.isPromoCodeExpanded && viewModel.promoCountries != null
+            ? PromoCountryHelp(
+                countries: viewModel.promoCountries!,
+                plan: viewModel.bundle,
+              )
+            : null,
         expandedCallBack: viewModel.expandedCallBack,
       ),
     );

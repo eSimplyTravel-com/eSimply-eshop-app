@@ -31,10 +31,12 @@ class GeneralError {
   GeneralError({
     required this.message,
     this.errorCode,
+    this.details,
     this.exception,
   });
 
   final int? errorCode;
+  final Map<String, dynamic>? details;
   final String message;
   final Exception? exception;
 }
@@ -59,6 +61,7 @@ FutureOr<Resource<T>> responseToResource<TDto, T>(
       error: GeneralError(
         message: response.message ?? response.title ?? "",
         errorCode: response.responseCode,
+        details: response.errorDetails,
       ),
     );
   } on MainTimeoutException catch (ex) {

@@ -1,9 +1,11 @@
 import "package:esim_open_source/app/environment/app_environment.dart";
+import "package:esim_open_source/data/remote/responses/base_response_model_dto.dart";
 import "package:esim_open_source/domain/data/request/related_search.dart";
 import "package:esim_open_source/domain/data/response/auth/auth_response_model.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_assign_response_model.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_exists_response.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_response_model.dart";
+import "package:esim_open_source/domain/data/response/bundles/country_response_model.dart";
 import "package:esim_open_source/domain/repository/api_auth_repository.dart";
 import "package:esim_open_source/domain/repository/api_promotion_repository.dart";
 import "package:esim_open_source/domain/repository/api_user_repository.dart";
@@ -13,6 +15,7 @@ import "package:esim_open_source/domain/repository/services/payment_service.dart
 import "package:esim_open_source/domain/util/resource.dart";
 import "package:esim_open_source/presentation/enums/login_type.dart";
 import "package:esim_open_source/presentation/enums/payment_type.dart";
+import "package:esim_open_source/presentation/reactive_service/bundles_data_service.dart";
 import "package:esim_open_source/presentation/reactive_service/user_authentication_service.dart";
 import "package:esim_open_source/presentation/setup_bottom_sheet_ui.dart";
 import "package:esim_open_source/presentation/shared/in_app_redirection_heper.dart";
@@ -151,7 +154,6 @@ Future<void> main() async {
     });
 
     test("updatePromoCodeView updates promo code state", () {
-      // Must set promoCodeController.text for updatePromoCodeView to apply changes
       viewModel.promoCodeController.text = "PROMO123";
 
       viewModel.updatePromoCodeView(
@@ -213,7 +215,6 @@ Future<void> main() async {
         )
         ..tempBundle = viewModel.bundle;
 
-      // Must set promoCodeController.text for updatePromoCodeView to apply changes
       viewModel.promoCodeController.text = "PROMO123";
 
       final BundleResponseModel updatedBundle = BundleResponseModel(
@@ -282,7 +283,6 @@ Future<void> main() async {
         )
         ..tempBundle = viewModel.bundle;
 
-      // Must set promoCodeController.text for updatePromoCodeView to apply changes
       viewModel.promoCodeController.text = "INVALID";
 
       when(
@@ -301,6 +301,8 @@ Future<void> main() async {
       expect(viewModel.bundle, equals(viewModel.tempBundle));
       expect(viewModel.promoCodeFieldEnabled, isTrue);
       expect(viewModel.promoCodeFieldColor, equals(Colors.red));
+      expect(viewModel.promoCountries, isNull);
+      expect(viewModel.promoCodeMessage, "Invalid promo code");
     });
 
     test("validatePromoCode failure with referral clears and collapses",
@@ -332,29 +334,93 @@ Future<void> main() async {
       expect(viewModel.promoCodeFieldEnabled, isTrue);
     });
 
-    test("validatePromoCode cancel clears promo code", () async {
+    test("cancel restores the price and lets another code apply", () async {
+      when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+          .thenReturn("");
       viewModel
-        ..bundle = BundleResponseModel(
-          bundleCode: "TEST_BUNDLE",
-          price: 5,
-        )
-        ..tempBundle = BundleResponseModel(
-          bundleCode: "TEST_BUNDLE",
-          price: 10,
-        )
-        ..promoCodeFieldEnabled = false;
-      viewModel.promoCodeController.text = "PROMO123";
+        ..bundle = BundleResponseModel(bundleCode: "TEST", price: 10)
+        ..tempBundle = viewModel.bundle
+        ..onViewModelReady();
+      for (final String code in <String>["FIRST", "SECOND"]) {
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: code,
+            bundleCode: "TEST",
+          ),
+        ).thenAnswer(
+          (_) async => Resource<BundleResponseModel?>.success(
+            BundleResponseModel(bundleCode: "TEST", price: 0),
+            message: "Applied",
+          ),
+        );
+        viewModel.promoCodeController.text = code;
+        await viewModel.validatePromoCode(code);
+        expect(viewModel.bundle?.price, 0);
+        expect(viewModel.promoCodeFieldEnabled, isFalse);
+        expect(viewModel.promoCountries, isNull);
 
-      await viewModel.validatePromoCode("PROMO123");
+        await viewModel.validatePromoCode(code);
+        expect(viewModel.bundle?.price, 10);
+        expect(viewModel.promoCodeController.text, isEmpty);
+        expect(viewModel.promoCodeFieldEnabled, isTrue);
+        expect(viewModel.promoCodeMessage, isEmpty);
+        expect(viewModel.promoCodeFieldColor, isNull);
+        verify(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: code,
+            bundleCode: "TEST",
+          ),
+        ).called(1);
+      }
+    });
 
-      expect(viewModel.bundle, equals(viewModel.tempBundle));
-      expect(viewModel.promoCodeController.text, isEmpty);
-      // promoCodeFieldEnabled is reset via updatePromoCodeView which requires
-      // non-empty text, but text is cleared first in cancel flow, so we verify
-      // the field was re-enabled by checking promoCodeFieldEnabled directly
-      // Note: updatePromoCodeView guard condition checks text, but in cancel flow
-      // the field is re-enabled as part of the reset logic
-      expect(viewModel.promoCodeFieldEnabled, isFalse);
+    test("a plan mismatch uses the returned countries until the code changes",
+        () async {
+      when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+          .thenReturn("");
+      when(locator<BundlesDataService>().countries).thenReturn(
+        <CountryResponseModel>[
+          CountryResponseModel(country: "Australia", iso3Code: "AUS"),
+          CountryResponseModel(country: "United States", iso3Code: "USA"),
+          CountryResponseModel(country: "France", iso3Code: "FRA"),
+        ],
+      );
+      viewModel
+        ..bundle = BundleResponseModel(bundleCode: "TEST", price: 10)
+        ..tempBundle = viewModel.bundle
+        ..onViewModelReady();
+      final ResponseMainDto<BundleResponseModel> reply =
+          ResponseMainDto<BundleResponseModel>.fromJson(
+        statusCode: 400,
+        response: '{"responseCode":400,"message":"Wrong plan","data":null,'
+            '"errorDetails":{"free1gbCountries":["USA","FRA","USA","ITA"]}}',
+        fromJson: null,
+      );
+      when(
+        mockApiPromotionRepository.validatePromoCode(
+          promoCode: "FREE",
+          bundleCode: "TEST",
+        ),
+      ).thenAnswer(
+        (_) => responseToResource<BundleResponseModel, BundleResponseModel?>(
+          reply,
+          (BundleResponseModel data) => data,
+        ),
+      );
+      viewModel.promoCodeController.text = "free";
+      await viewModel.validatePromoCode("free");
+      expect(viewModel.bundle?.price, 10);
+      expect(viewModel.promoCodeFieldEnabled, isTrue);
+      expect(
+        viewModel.promoCountries?.map((CountryResponseModel c) => c.country),
+        <String>["France", "ITA", "United States"],
+      );
+      viewModel.promoCodeController.selection =
+          const TextSelection.collapsed(offset: 1);
+      expect(viewModel.promoCountries, isNotNull);
+      viewModel.promoCodeController.text = "OTHER";
+      expect(viewModel.promoCountries, isNull);
+      expect(viewModel.promoCodeMessage, isEmpty);
     });
 
     test(
@@ -458,7 +524,6 @@ Future<void> main() async {
       viewModel.promoCodeFieldEnabled = true;
       expect(viewModel.promoCodeFieldIcon, equals(Icons.error_outline));
 
-      // Must set promoCodeController.text for updatePromoCodeView to apply changes
       viewModel.promoCodeController.text = "PROMO123";
 
       viewModel.updatePromoCodeView(
@@ -477,11 +542,17 @@ Future<void> main() async {
 
       newViewModel.onViewModelReady();
 
-      expect(newViewModel.emailController.hasListeners, isTrue);
-      expect(newViewModel.promoCodeController.hasListeners, isTrue);
+      int changes = 0;
+      newViewModel.addListener(() => changes++);
+      newViewModel.emailController.text = "invalid";
+      expect(changes, greaterThan(0));
+      changes = 0;
+      newViewModel.promoCodeController.text = "CODE";
+      expect(changes, greaterThan(0));
     });
 
-    test("onViewModelReady with referral code validates promo", () {
+    test("onViewModelReady applies a stored referral when logged in", () async {
+      when(mockUserAuthenticationService.isUserLoggedIn).thenReturn(true);
       final BundleDetailBottomSheetViewModel newViewModel =
           BundleDetailBottomSheetViewModel()
             ..bundle = BundleResponseModel(
@@ -506,7 +577,10 @@ Future<void> main() async {
 
       newViewModel.onViewModelReady();
 
-      expect(newViewModel.emailController.hasListeners, isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(newViewModel.bundle?.price, 5);
+      expect(newViewModel.promoCodeController.text, "REF123");
+      expect(newViewModel.promoCountries, isNull);
     });
 
     test(
@@ -588,7 +662,6 @@ Future<void> main() async {
       final String buttonTextEnabled = viewModel.promoCodeButtonText;
       expect(buttonTextEnabled, isNotEmpty);
 
-      // Must set promoCodeController.text for updatePromoCodeView to apply changes
       viewModel.promoCodeController.text = "PROMO123";
 
       viewModel.updatePromoCodeView(isEnabled: false);
@@ -599,8 +672,10 @@ Future<void> main() async {
 
     test("isPromoCodeEnabled returns environment setting", () {
       final bool isEnabled = viewModel.isPromoCodeEnabled;
-      expect(isEnabled,
-          equals(AppEnvironment.appEnvironmentHelper.enablePromoCode));
+      expect(
+        isEnabled,
+        equals(AppEnvironment.appEnvironmentHelper.enablePromoCode),
+      );
     });
 
     test("promoLoginTapped opens login with a redirection back to the plan",
@@ -1629,7 +1704,6 @@ Future<void> main() async {
     });
 
     test("promoCodeMessage and promoCodeFieldColor can be updated", () {
-      // Must set promoCodeController.text for updatePromoCodeView to apply changes
       viewModel.promoCodeController.text = "PROMO123";
 
       viewModel.updatePromoCodeView(

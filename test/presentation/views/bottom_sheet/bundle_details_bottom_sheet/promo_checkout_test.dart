@@ -315,6 +315,32 @@ Future<void> main() async {
     });
   }
 
+  testWidgets("an inactive offer closes stale guidance but can be retried",
+      (WidgetTester tester) async {
+    francePlans(<BundleResponseModel>[_plan("FR1", 3)]);
+    when(
+      locator<ApiPromotionRepository>().validatePromoCode(
+        promoCode: "FREE",
+        bundleCode: "FR1",
+      ),
+    ).thenAnswer(
+      (_) async => Resource<BundleResponseModel?>.error(
+        "Not active",
+        error: GeneralError(message: "Not active", errorCode: 400),
+      ),
+    );
+    await openCheckout(tester, saved: "FREE");
+    await tap(tester, "See eligible countries");
+    await tap(tester, "France");
+    expect(find.text("Not active"), findsOneWidget);
+    expect(find.text("See eligible countries"), findsNothing);
+    expect(find.text("Remove code"), findsOneWidget);
+    expect(find.byType(CloseButton), findsNothing);
+    verifyNever(
+      locator<LocalStorageService>().remove(LocalStorageKeys.referralCode),
+    );
+  });
+
   testWidgets("closing the picker stops validation after catalog lookup",
       (WidgetTester tester) async {
     final Completer<Resource<List<BundleResponseModel>>> pending =

@@ -276,7 +276,7 @@
   "promoCodeView_reviewPrice": "The price has changed. Check the new total before you buy.",
   "promoCodeView_otherPlan": "This 1 GB plan isn’t eligible. Choose a country to check for another plan.",
   "promoCodeView_planError": "We couldn’t open this plan. Tap the country to try again.",
-  "promoCodeView_noMatches": "No eligible countries match your search.",
+  "promoCodeView_noMatches": "No available countries match your search.",
   "promoCodeView_titleText": "Apply Promo or Referral Code",
   "promoCodeView_buttonText": "Apply code",
   "promoCodeView_cancelButtonText": "Remove code",

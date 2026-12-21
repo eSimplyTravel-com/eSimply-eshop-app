@@ -299,6 +299,7 @@ Future<void> main() async {
       ).thenAnswer(
         (_) async => Resource<BundleResponseModel?>.error(
           "Invalid promo code",
+          error: GeneralError(errorCode: 400, message: "Invalid promo code"),
         ),
       );
 
@@ -561,7 +562,7 @@ Future<void> main() async {
           expect(viewModel.canRemoveSavedCode, isTrue);
           expect(
             viewModel.promoCodeMessage,
-            status == 400
+            status == 400 || status == 429
                 ? "Cannot check capacity"
                 : LocaleKeys.promoCodeView_validationError,
           );
@@ -585,14 +586,88 @@ Future<void> main() async {
         });
       }
 
+      test("pasting a prefix over the saved code then clearing keeps the link",
+          () async {
+        when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+            .thenReturn("free");
+        await viewModel.validatePromoCode("free", isReferral: true);
+        viewModel.promoCodeController
+          ..selection = const TextSelection(baseOffset: 0, extentOffset: 4)
+          ..value = const TextEditingValue(
+            text: "FRE",
+            selection: TextSelection.collapsed(offset: 3),
+          )
+          ..clear();
+        verifyNever(
+          mockLocalStorageService.remove(LocalStorageKeys.referralCode),
+        );
+      });
+
+      test("a typed code never shows a transport exception", () async {
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "EU",
+          ),
+        ).thenAnswer(
+          (_) async => Resource<BundleResponseModel?>.error(
+            "SocketException: example",
+            error: GeneralError(
+              message: "SocketException: example",
+              errorCode: -1,
+            ),
+          ),
+        );
+        await viewModel.validatePromoCode("FREE");
+        expect(
+          viewModel.promoCodeMessage,
+          LocaleKeys.promoCodeView_validationError,
+        );
+        expect(viewModel.promoCodeFieldEnabled, isTrue);
+      });
+
+      test("cashback with an unchanged displayed total retains consent",
+          () async {
+        viewModel.bundle = viewModel.tempBundle = BundleResponseModel(
+          bundleCode: "EU",
+          price: 4.50849,
+          priceDisplay: "4.51 EUR",
+        );
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "EU",
+          ),
+        ).thenAnswer(
+          (_) async => Resource<BundleResponseModel?>.success(
+            BundleResponseModel(
+              bundleCode: "EU",
+              price: 4.50947,
+              priceDisplay: "4.51 EUR",
+            ),
+            message: "Cashback applied",
+          ),
+        );
+        await viewModel.validatePromoCode("FREE");
+        expect(viewModel.promoCodeMessage, "Cashback applied");
+        expect(viewModel.isSupplyConsentChecked, isTrue);
+        await viewModel.validatePromoCode("FREE");
+        expect(viewModel.isSupplyConsentChecked, isTrue);
+      });
+
       test("backspacing through the saved code dismisses it", () async {
         when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
             .thenReturn("free");
         when(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
             .thenAnswer((_) async => true);
         await viewModel.validatePromoCode("free", isReferral: true);
+        viewModel.promoCodeController.selection =
+            const TextSelection.collapsed(offset: 4);
         for (final String text in <String>["FRE", "FR", "F"]) {
-          viewModel.promoCodeController.text = text;
+          viewModel.promoCodeController.value = TextEditingValue(
+            text: text,
+            selection: TextSelection.collapsed(offset: text.length),
+          );
         }
         verifyNever(
           mockLocalStorageService.remove(LocalStorageKeys.referralCode),
@@ -739,7 +814,7 @@ Future<void> main() async {
             bundleCode: "FR2",
           ),
         ).called(1);
-        for (final int status in <int>[400, 503]) {
+        for (final int status in <int>[503, 400]) {
           validation(
             Resource<BundleResponseModel?>.error(
               "Stop",
@@ -908,6 +983,10 @@ Future<void> main() async {
             await viewModel.loadPromoPlan(france);
         expect(rejected.message, "Already used");
         expect(rejected.data, isNull);
+        expect(viewModel.promoCountries, isNull);
+        expect(viewModel.promoCodeMessage, "Already used");
+        await viewModel.validatePromoCode("FREE");
+        expect(viewModel.promoCountries, contains(france));
         for (final BundleResponseModel unsafe in <BundleResponseModel>[
           plan(price: 1),
           plan(price: 0, code: "OTHER"),
@@ -1077,6 +1156,7 @@ Future<void> main() async {
         (_) async => SheetResponse<EmptyBottomSheetResponse>(),
       );
 
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       verify(
@@ -1387,6 +1467,7 @@ Future<void> main() async {
       );
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify compatible sheet was shown
@@ -1468,6 +1549,7 @@ Future<void> main() async {
       );
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify bundle exists check was called
@@ -1489,6 +1571,76 @@ Future<void> main() async {
           bearerToken: anyNamed("bearerToken"),
         ),
       ).called(1);
+    });
+
+    test("removing a discount during wallet refresh cancels the order",
+        () async {
+      final BuildContext context =
+          MaterialApp(home: Container()).createElement();
+      when(mockUserAuthenticationService.isUserLoggedIn).thenReturn(true);
+      when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+          .thenReturn("");
+      viewModel
+        ..bundle = BundleResponseModel(bundleCode: "X", price: 10)
+        ..tempBundle = viewModel.bundle;
+      viewModel.promoCodeController.text = "HALF";
+      when(
+        mockApiPromotionRepository.validatePromoCode(
+          promoCode: "HALF",
+          bundleCode: "X",
+        ),
+      ).thenAnswer(
+        (_) async => Resource<BundleResponseModel?>.success(
+          BundleResponseModel(bundleCode: "X", price: 5),
+          message: "Applied",
+        ),
+      );
+      await viewModel.validatePromoCode("HALF");
+      viewModel.updateSupplyConsentSelection();
+      expect(viewModel.bundle?.price, 5);
+      when(
+        mockBottomSheetService.showCustomSheet(
+          enableDrag: anyNamed("enableDrag"),
+          isScrollControlled: anyNamed("isScrollControlled"),
+          variant: anyNamed("variant"),
+        ),
+      ).thenAnswer(
+        (_) async => SheetResponse<EmptyBottomSheetResponse>(confirmed: true),
+      );
+      when(mockApiUserRepository.getBundleExists(code: "X")).thenAnswer(
+        (_) async => Resource<BundleExistsResponse?>.success(
+          BundleExistsResponse(exists: false),
+          message: null,
+        ),
+      );
+      when(mockAppConfigurationService.getPaymentTypes)
+          .thenReturn(<PaymentType>[PaymentType.wallet, PaymentType.card]);
+      final Completer<void> started = Completer<void>();
+      final Completer<Resource<AuthResponseModel?>> pending =
+          Completer<Resource<AuthResponseModel?>>();
+      when(mockApiAuthRepository.getUserInfo()).thenAnswer((_) {
+        started.complete();
+        return pending.future;
+      });
+      final Future<void> checkout = viewModel.buyNowPressed(context);
+      await started.future;
+      await viewModel.validatePromoCode("HALF");
+      expect(viewModel.bundle?.price, 10);
+      expect(viewModel.isSupplyConsentChecked, isFalse);
+      pending
+          .complete(Resource<AuthResponseModel?>.error("Wallet unavailable"));
+      await checkout;
+      verifyNever(
+        mockApiUserRepository.assignBundle(
+          bundleCode: anyNamed("bundleCode"),
+          promoCode: anyNamed("promoCode"),
+          referralCode: anyNamed("referralCode"),
+          affiliateCode: anyNamed("affiliateCode"),
+          paymentType: anyNamed("paymentType"),
+          relatedSearch: anyNamed("relatedSearch"),
+          bearerToken: anyNamed("bearerToken"),
+        ),
+      );
     });
 
     test(
@@ -1566,6 +1718,7 @@ Future<void> main() async {
       );
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify getUserInfo was called to refresh wallet balance
@@ -1646,6 +1799,7 @@ Future<void> main() async {
       );
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify getUserInfo was called and failed
@@ -1728,6 +1882,7 @@ Future<void> main() async {
       );
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // The flow should continue but wallet should be removed from payment options
@@ -1816,6 +1971,7 @@ Future<void> main() async {
           .thenAnswer((_) async => true);
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify bundle exists check was called
@@ -1923,6 +2079,7 @@ Future<void> main() async {
           .thenAnswer((_) async => true);
 
       // Call the method
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify bundle exists check was called
@@ -2047,6 +2204,7 @@ Future<void> main() async {
           .thenAnswer((_) async => true);
 
       // Call the method - it will now complete the full flow
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify bundle exists check was called
@@ -2178,6 +2336,7 @@ Future<void> main() async {
         (_) async => SheetResponse<EmptyBottomSheetResponse>(),
       );
 
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify that no further API calls were made
@@ -2227,6 +2386,7 @@ Future<void> main() async {
       );
 
       // Validation happens, we just verify the method completes
+      viewModel.updateSupplyConsentSelection();
       await viewModel.buyNowPressed(context);
 
       // Verify sheet was shown (validation occurred)

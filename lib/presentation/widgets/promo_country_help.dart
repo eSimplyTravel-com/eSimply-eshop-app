@@ -182,7 +182,7 @@ class _CountrySheetState extends State<_CountrySheet> {
       setState(() => _loading = null);
       return;
     }
-    if (result?.error?.details?["invalidSavedCode"] == true) {
+    if (result?.error?.errorCode == 400) {
       Navigator.of(context).pop();
       return;
     }

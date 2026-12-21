@@ -267,6 +267,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
   }
 
   void updateSupplyConsentSelection() {
+    _purchaseAttempt++;
     _isSupplyConsentChecked = !_isSupplyConsentChecked;
     notifyListeners();
   }
@@ -333,10 +334,13 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
       // customer types a replacement, clearing that draft must leave the link alone.
       final String previous = _lastPromoText.trim().toUpperCase();
       final String current = _promoCodeController.text.trim().toUpperCase();
+      final bool backspace = _lastSelection.isCollapsed &&
+          _lastSelection.extentOffset == _lastPromoText.length &&
+          current.length == previous.length - 1 &&
+          previous.startsWith(current);
       _erasingSavedCode = _unappliedSavedCode != null &&
           (previous == _unappliedSavedCode || _erasingSavedCode) &&
-          previous.startsWith(current) &&
-          current.length < previous.length;
+          (current.isEmpty || backspace);
       if (_erasingSavedCode && current.isEmpty) {
         _forgetSavedCode();
         _erasingSavedCode = false;
@@ -346,11 +350,13 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
       promoCodeMessage = "";
       promoCodeFieldColor = null;
     }
+    _lastSelection = _promoCodeController.selection;
     _lastPromoText = _promoCodeController.text;
     notifyListeners();
   }
 
   bool _erasingSavedCode = false;
+  TextSelection _lastSelection = const TextSelection.collapsed(offset: -1);
   String _lastPromoText = "";
   int _promoRevision = 0;
 
@@ -366,7 +372,23 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     return LocaleKeys.enter_a_valid_email_address.tr();
   }
 
+  int _purchaseAttempt = 0;
+
   Future<void> buyNowPressed(BuildContext context) async {
+    if (disposed || isBusy || !_isSupplyConsentChecked) {
+      return;
+    }
+    // A wallet refresh or payment picker can outlive the customer's consent.
+    final int attempt = ++_purchaseAttempt;
+    final int revision = _promoRevision;
+    final BundleResponseModel? selected = bundle;
+    bool stillConfirmed() =>
+        !disposed &&
+        _isSupplyConsentChecked &&
+        attempt == _purchaseAttempt &&
+        revision == _promoRevision &&
+        identical(bundle, selected);
+
     analyticsService.logEvent(
       event: AnalyticEvent.bundleDetail(
         bundleCode: bundle?.bundleCode ?? "",
@@ -381,12 +403,15 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
       isScrollControlled: true,
       variant: BottomSheetType.compatibleSheetView,
     );
-    if (response?.confirmed ?? false) {
+    if ((response?.confirmed ?? false) && stillConfirmed()) {
       // let payment sheet handle everything
 
       if (isUserLoggedIn) {
         //check if exists
         bool bundleExists = await _checkIfBundleExists();
+        if (!stillConfirmed()) {
+          return;
+        }
         if (bundleExists && context.mounted) {
           BundleExistsAction bundleExistsAction = await showNativeDialog(
                 params: NativeDialogParams(
@@ -414,16 +439,16 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
               ) ??
               BundleExistsAction.close;
           if (bundleExistsAction == BundleExistsAction.buyNewEsim) {
-            await _continueToPurchase();
+            await _continueToPurchase(stillConfirmed);
           } else if (bundleExistsAction == BundleExistsAction.goToEsim) {
             locator<HomePagerViewModel>().changeSelectedTabIndex(index: 1);
             navigationService.clearTillFirstAndShow(HomePager.routeName);
           }
         } else {
-          await _continueToPurchase();
+          await _continueToPurchase(stillConfirmed);
         }
       } else {
-        await _continueToPurchase();
+        await _continueToPurchase(stillConfirmed);
       }
     }
   }
@@ -502,18 +527,27 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     return paymentType;
   }
 
-  Future<void> _continueToPurchase() async {
+  Future<void> _continueToPurchase(bool Function() stillConfirmed) async {
+    if (!stillConfirmed()) {
+      return;
+    }
     List<PaymentType> paymentTypeList = AppEnvironment.appEnvironmentHelper
         .paymentTypeList(isUserLoggedIn: isUserLoggedIn);
     final double price = bundle?.price ?? 0;
 
     if (price == 0) {
-      _triggerAssignFlow(paymentType: PaymentType.card);
+      _triggerAssignFlow(
+        paymentType: PaymentType.card,
+        stillConfirmed: stillConfirmed,
+      );
       return;
     }
 
     paymentTypeList =
         await _refreshWalletAndValidatePaymentTypes(paymentTypeList);
+    if (!stillConfirmed()) {
+      return;
+    }
     paymentTypeList =
         _removeWalletIfInsufficientBalance(paymentTypeList, price);
 
@@ -525,12 +559,16 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     final PaymentType? paymentType =
         await _selectPaymentType(paymentTypeList, price);
     if (paymentType != null) {
-      _triggerAssignFlow(paymentType: paymentType);
+      _triggerAssignFlow(
+        paymentType: paymentType,
+        stillConfirmed: stillConfirmed,
+      );
     }
   }
 
   Future<void> _triggerAssignFlow({
     required PaymentType paymentType,
+    required bool Function() stillConfirmed,
   }) async {
     String? bearerToken;
     if (!isUserLoggedIn) {
@@ -540,6 +578,9 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
       }
     }
 
+    if (!stillConfirmed() || isBusy) {
+      return;
+    }
     setViewState(ViewState.busy);
     Resource<BundleAssignResponseModel?> response =
         await AssignUserBundleUseCase(locator()).execute(
@@ -803,8 +844,24 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     return bundleExists;
   }
 
-  void _showInvalidCode(String code, String? message) {
-    if (_unappliedSavedCode == code) {
+  // Currency conversion can change fractions of a cent without changing
+  // either the amount shown to the customer or the amount to be paid.
+  bool _sameAmount(
+    BundleResponseModel? previous,
+    BundleResponseModel? next,
+  ) {
+    final String? displayed = previous?.priceDisplay;
+    return previous?.price == next?.price ||
+        (displayed != null &&
+            displayed.isNotEmpty &&
+            displayed == next?.priceDisplay &&
+            previous?.price?.toStringAsFixed(2) ==
+                next?.price?.toStringAsFixed(2));
+  }
+
+  void _showCodeRejection(String code, String? message, GeneralError? error) {
+    if (error?.details?["invalidSavedCode"] == true &&
+        _unappliedSavedCode == code) {
       _forgetSavedCode();
     }
     _promoRevision++;
@@ -879,11 +936,6 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
       }
       if (result.resourceType != ResourceType.success) {
         final GeneralError? error = result.error;
-        if (error?.errorCode == 400 &&
-            error?.details?["invalidSavedCode"] == true) {
-          _showInvalidCode(code, result.message);
-          return Resource<PromoPlan>.error(promoCodeMessage, error: error);
-        }
         // Never repeat an account rejection or a transport error for each plan.
         final Object? allowed = error?.details?["free1gbCountries"];
         if (error?.errorCode == 400 &&
@@ -891,8 +943,10 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
                 (allowed is List && allowed.contains(iso3)))) {
           continue;
         }
-        if (error?.errorCode == 400 && (result.message?.isNotEmpty ?? false)) {
-          return Resource<PromoPlan>.error(result.message!);
+        if (error?.errorCode == 400) {
+          // No other destination can resolve a code or account rejection.
+          _showCodeRejection(code, result.message, error);
+          return Resource<PromoPlan>.error(promoCodeMessage, error: error);
         }
         return unavailable;
       }
@@ -963,7 +1017,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
       final String? appliedCode = _promoCode;
       _promoRevision++;
       _promoCode = null;
-      if (bundle?.price != tempBundle?.price ||
+      if (!_sameAmount(bundle, tempBundle) ||
           bundle?.currencyCode != tempBundle?.currencyCode) {
         _isSupplyConsentChecked = false;
       }
@@ -1020,8 +1074,10 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
       await handleResponse(
         response,
         onSuccess: (Resource<BundleResponseModel?> result) async {
-          final bool reviewPrice = (price! > (requested?.price ?? 0)) ||
-              requested?.currencyCode != validated?.currencyCode;
+          final bool reviewPrice =
+              requested?.currencyCode != validated?.currencyCode ||
+                  (price! > (requested?.price ?? 0) &&
+                      !_sameAmount(requested, validated));
           if (reviewPrice) {
             _isSupplyConsentChecked = false;
           }
@@ -1044,13 +1100,13 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
           // 400. Only discard a saved code the API explicitly invalidated.
           if (result.error?.errorCode == 400 &&
               result.error?.details?["invalidSavedCode"] == true) {
-            _showInvalidCode(normalizedCode, result.message);
+            _showCodeRejection(normalizedCode, result.message, result.error);
             return;
           }
           _promoCountries = _resolvePromoCountries(result.error);
           final int? status = result.error?.errorCode;
           final bool retry = (mismatch && _promoCountries == null) ||
-              (canRemoveSavedCode && !mismatch && status != 400) ||
+              (!mismatch && status != 400 && status != 429) ||
               (result.message?.trim().isEmpty ?? true);
           updatePromoCodeView(
             message: retry

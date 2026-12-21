@@ -275,7 +275,7 @@
   "promoCodeView_reviewPrice": "Le prix a changé. Vérifiez le nouveau total avant d’acheter.",
   "promoCodeView_otherPlan": "Ce forfait de 1 Go n’est pas éligible. Choisissez un pays pour chercher un autre forfait.",
   "promoCodeView_planError": "Impossible d’ouvrir ce forfait. Touchez le pays pour réessayer.",
-  "promoCodeView_noMatches": "Aucun pays éligible ne correspond à votre recherche.",
+  "promoCodeView_noMatches": "Aucun pays disponible ne correspond à votre recherche.",
   "promoCodeView_titleText": "Appliquer un code promo ou de parrainage",
   "promoCodeView_buttonText": "Appliquer",
   "promoCodeView_cancelButtonText": "Retirer le code",

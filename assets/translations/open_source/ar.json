@@ -275,7 +275,7 @@
   "promoCodeView_reviewPrice": "تغيّر السعر. تحقّق من الإجمالي الجديد قبل الشراء.",
   "promoCodeView_otherPlan": "هذه الباقة بسعة 1 جيجابايت غير مشمولة. اختر بلدًا للبحث عن باقة أخرى.",
   "promoCodeView_planError": "تعذّر فتح هذه الباقة. اضغط على البلد للمحاولة مجددًا.",
-  "promoCodeView_noMatches": "لا توجد بلدان مشمولة تطابق بحثك.",
+  "promoCodeView_noMatches": "لا توجد بلدان متاحة تطابق بحثك.",
   "promoCodeView_titleText": "هل لديك رمز ترويجي؟",
   "promoCodeView_buttonText": "تطبيق الرمز",
   "promoCodeView_cancelButtonText": "إزالة الرمز",

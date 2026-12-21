@@ -41,6 +41,9 @@ class PromoCountryHelp extends StatelessWidget {
     final bool included = countries.any(
       (CountryResponseModel item) => item.iso3Code?.toUpperCase() == code,
     );
+    if (included && matchesPromoPlan(plan!, code)) {
+      return LocaleKeys.promoCodeView_otherPlan.tr();
+    }
     return (included
             ? LocaleKeys.promoCodeView_changeSize
             : LocaleKeys.promoCodeView_changeCountry)

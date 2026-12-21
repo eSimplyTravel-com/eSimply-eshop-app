@@ -40,6 +40,7 @@ Future<void> main() async {
     WidgetTester tester, {
     String language = "en",
     CountryResponseModel? selected,
+    String size = "5 GB",
     bool expanded = true,
     bool applied = false,
     bool mismatch = true,
@@ -99,6 +100,9 @@ Future<void> main() async {
                               ),
                             ],
                             plan: BundleResponseModel(
+                              bundleCode: "plan",
+                              gprsLimitDisplay: size,
+                              countCountries: 1,
                               bundleCategory: BundleCategoryResponseModel(
                                 type: selected == null ? "REGION" : "COUNTRY",
                               ),
@@ -150,6 +154,13 @@ Future<void> main() async {
     expect(find.textContaining("France is included"), findsOneWidget);
     expect(find.textContaining("1 GB"), findsOneWidget);
     expect(find.text("Other error"), findsNothing);
+  });
+
+  testWidgets("a rejected 1 GB plan does not suggest the same size",
+      (WidgetTester tester) async {
+    await render(tester, selected: france, size: "1024 MB");
+    expect(find.text(LocaleKeys.promoCodeView_otherPlan.tr()), findsOneWidget);
+    expect(find.textContaining("France is included"), findsNothing);
   });
 
   testWidgets("a regional plan gets the single-country rule",

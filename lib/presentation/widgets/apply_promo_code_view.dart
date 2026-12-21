@@ -22,6 +22,7 @@ class ApplyPromoCode extends StatelessWidget {
     required this.isExpanded,
     required this.expandedCallBack,
     this.guidance,
+    this.onRemoveSavedCode,
     super.key,
   });
 
@@ -34,6 +35,7 @@ class ApplyPromoCode extends StatelessWidget {
   final bool isExpanded;
   final VoidCallback expandedCallBack;
   final Widget? guidance;
+  final VoidCallback? onRemoveSavedCode;
   final Function(String callBack) callback;
 
   @override
@@ -121,6 +123,17 @@ class ApplyPromoCode extends StatelessWidget {
                               enabledBackgroundColor:
                                   promoCodeButtonColor(context: context),
                             ),
+                        if (onRemoveSavedCode != null)
+                          TextButton(
+                            onPressed: onRemoveSavedCode,
+                            style: TextButton.styleFrom(
+                              foregroundColor:
+                                  mainDarkTextColor(context: context),
+                            ),
+                            child: Text(
+                              LocaleKeys.promoCodeView_cancelButtonText.tr(),
+                            ),
+                          ),
                       ],
                     )
                   : const SizedBox.shrink(),
@@ -142,6 +155,12 @@ class ApplyPromoCode extends StatelessWidget {
         ),
       )
       ..add(ColorProperty("textFieldBorderColor", textFieldBorderColor))
+      ..add(
+        ObjectFlagProperty<VoidCallback>.has(
+          "onRemoveSavedCode",
+          onRemoveSavedCode,
+        ),
+      )
       ..add(DiagnosticsProperty<Widget>("guidance", guidance))
       ..add(DiagnosticsProperty<IconData>("textFieldIcon", textFieldIcon))
       ..add(DiagnosticsProperty<bool>("isFieldEnabled", isFieldEnabled))

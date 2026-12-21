@@ -146,12 +146,17 @@ class BundleDetailBottomSheetView extends StatelessWidget {
   }
 
   Widget _buildDataAndPrice(BuildContext context, BundleResponseModel? bundle) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: <Widget>[
-        _buildDataWidget(context, bundle),
-        _buildPriceWidget(context, bundle),
-      ],
+    return SizedBox(
+      width: double.infinity,
+      child: Wrap(
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8,
+        children: <Widget>[
+          _buildDataWidget(context, bundle),
+          _buildPriceWidget(context, bundle),
+        ],
+      ),
     );
   }
 
@@ -231,6 +236,10 @@ class BundleDetailBottomSheetView extends StatelessWidget {
         buttonText: viewModel.promoCodeButtonText,
         controller: viewModel.promoCodeController,
         isExpanded: viewModel.isPromoCodeExpanded,
+        onRemoveSavedCode: viewModel.isPromoCodeExpanded &&
+                viewModel.canRemoveSavedCode
+            ? viewModel.removeSavedCode
+            : null,
         guidance: viewModel.isPromoCodeExpanded && viewModel.promoCountries != null
             ? PromoCountryHelp(
                 countries: viewModel.promoCountries!,

@@ -270,6 +270,8 @@
   "promoCodeView_chooseCountry": "اضغط على بلد لفتح باقة 1 جيجابايت مع تطبيق رمزك.",
   "promoCodeView_freeApplied": "تم تطبيق الرمز. باقة 1 جيجابايت مجانية.",
   "promoCodeView_validationError": "تعذّر التحقق من العرض. يُرجى المحاولة مجددًا.",
+  "promoCodeView_noPlan": "لا تتوفر حاليًا باقة 1 جيجابايت لهذا الرمز في هذا البلد. اختر بلدًا آخر.",
+  "promoCodeView_otherPlan": "هذه الباقة بسعة 1 جيجابايت غير مشمولة. اختر بلدًا للبحث عن باقة أخرى.",
   "promoCodeView_planError": "تعذّر فتح هذه الباقة. اضغط على البلد للمحاولة مجددًا.",
   "promoCodeView_noMatches": "لا توجد بلدان مشمولة تطابق بحثك.",
   "promoCodeView_titleText": "هل لديك رمز ترويجي؟",

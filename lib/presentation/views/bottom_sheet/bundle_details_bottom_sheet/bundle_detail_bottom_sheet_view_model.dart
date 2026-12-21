@@ -81,6 +81,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
   final TextEditingController _emailController = TextEditingController();
 
   String? _promoCode;
+  String? _unappliedSavedCode;
   String? _emailErrorMessage;
 
   String get emailErrorMessage => _emailErrorMessage ?? "";
@@ -297,8 +298,36 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     notifyListeners();
   }
 
+  bool get canRemoveSavedCode =>
+      promoCodeFieldEnabled &&
+      _unappliedSavedCode != null &&
+      _promoCodeController.text.trim().toUpperCase() == _unappliedSavedCode;
+
+  void removeSavedCode() {
+    if (isBusy || !canRemoveSavedCode) {
+      return;
+    }
+    _dismissSavedCode();
+  }
+
+  void _dismissSavedCode() {
+    _forgetSavedCode();
+    isPromoCodeExpanded = false;
+    _promoCodeController.clear();
+    updatePromoCodeView(isEnabled: true);
+  }
+
+  void _forgetSavedCode() {
+    unawaited(_removeMatchingSavedCode(_unappliedSavedCode));
+    _unappliedSavedCode = null;
+  }
+
   void _onPromoCodeTextChanged() {
     if (promoCodeFieldEnabled && _promoCodeController.text != _lastPromoText) {
+      if (_promoCodeController.text.trim().isEmpty &&
+          _unappliedSavedCode != null) {
+        _forgetSavedCode();
+      }
       _promoRevision++;
       _promoCountries = null;
       promoCodeMessage = "";
@@ -681,8 +710,8 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
   }
 
   Future<void> _navigateToLoading(String orderID, String? bearerToken) async {
-    // remove the promo code after payment successfully completed
-    _removePromoCodeFromLocalStorage();
+    // A paid order after a temporary validation failure did not use the code.
+    unawaited(_removeMatchingSavedCode(_promoCode));
 
     String utm = localStorageService.getString(LocalStorageKeys.utm) ?? "";
     analyticsService.logEvent(
@@ -840,7 +869,9 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
         message: null,
       );
     }
-    return unavailable;
+    // The catalog responded, but no plan qualified. Retrying a network
+    // request is a different action from choosing another destination.
+    return Resource<PromoPlan>.error(LocaleKeys.promoCodeView_noPlan.tr());
   }
 
   void applyPromoPlan(PromoPlan selection) {
@@ -863,6 +894,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     tempBundle = selection.original;
     bundle = selection.discounted;
     _isSupplyConsentChecked = false;
+    _unappliedSavedCode = null;
     _promoCode = selection.code;
     _promoCountries = null;
     updatePromoCodeView(
@@ -883,8 +915,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     final String normalizedCode = promoCode.trim().toUpperCase();
     _promoCountries = null;
     if (!promoCodeFieldEnabled) {
-      final bool removeStored = _promoCode != null &&
-          _referralCode.trim().toUpperCase() == _promoCode;
+      final String? appliedCode = _promoCode;
       _promoRevision++;
       _promoCode = null;
       if (bundle?.price != tempBundle?.price) {
@@ -893,9 +924,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
       bundle = tempBundle;
       _promoCodeController.clear();
       updatePromoCodeView(isEnabled: true);
-      if (removeStored) {
-        await localStorageService.remove(LocalStorageKeys.referralCode);
-      }
+      await _removeMatchingSavedCode(appliedCode);
       return;
     }
 
@@ -923,6 +952,11 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
         return;
       }
 
+      if (isReferral) {
+        _promoCodeController.text = normalizedCode;
+        _unappliedSavedCode = normalizedCode;
+        isPromoCodeExpanded = true;
+      }
       final BundleResponseModel? validated = response.data;
       final double? price = validated?.price;
       if (response.resourceType == ResourceType.success &&
@@ -942,10 +976,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
         onSuccess: (Resource<BundleResponseModel?> result) async {
           bundle = result.data;
           _promoCode = normalizedCode;
-          if (isReferral) {
-            _promoCodeController.text = normalizedCode;
-            isPromoCodeExpanded = true;
-          }
+          _unappliedSavedCode = null;
           updatePromoCodeView(
             message: result.message ?? "",
             isEnabled: false,
@@ -956,21 +987,23 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
           _promoCode = null;
           final bool mismatch =
               result.error?.details?["free1gbCountries"] is List;
-          if (isReferral && !mismatch) {
-            isPromoCodeExpanded = false;
-            _removePromoCodeFromLocalStorage();
-            updatePromoCodeView(isEnabled: true);
+          // A timeout, pending claim or failed capacity check can also be a
+          // 400. Only discard a saved code the API explicitly invalidated.
+          if (_unappliedSavedCode == normalizedCode &&
+              result.error?.errorCode == 400 &&
+              result.error?.details?["invalidSavedCode"] == true) {
+            _dismissSavedCode();
             return;
           }
-          if (isReferral) {
-            _promoCodeController.text = normalizedCode;
-            isPromoCodeExpanded = true;
-          }
           _promoCountries = _resolvePromoCountries(result.error);
+          final int? status = result.error?.errorCode;
+          final bool retry = (mismatch && _promoCountries == null) ||
+              (canRemoveSavedCode && !mismatch && status != 400) ||
+              (result.message?.trim().isEmpty ?? true);
           updatePromoCodeView(
-            message: mismatch && _promoCountries == null
+            message: retry
                 ? LocaleKeys.promoCodeView_validationError.tr()
-                : result.message ?? "",
+                : result.message!,
             isEnabled: true,
             fieldColor: Colors.red,
           );
@@ -983,10 +1016,10 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     }
   }
 
-  void _removePromoCodeFromLocalStorage() {
-    unawaited(
-      locator<LocalStorageService>().remove(LocalStorageKeys.referralCode),
-    );
+  Future<void> _removeMatchingSavedCode(String? code) async {
+    if (code != null && code == _referralCode.trim().toUpperCase()) {
+      await localStorageService.remove(LocalStorageKeys.referralCode);
+    }
   }
 
 //#endregion

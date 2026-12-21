@@ -311,8 +311,7 @@ Future<void> main() async {
       expect(viewModel.promoCodeMessage, "Invalid promo code");
     });
 
-    test("only an explicitly invalid stored code clears and collapses",
-        () async {
+    test("forget an invalid saved code but keep the reason visible", () async {
       viewModel
         ..bundle = BundleResponseModel(
           bundleCode: "TEST_BUNDLE",
@@ -344,9 +343,10 @@ Future<void> main() async {
       await viewModel.validatePromoCode("INVALID", isReferral: true);
       verify(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
           .called(1);
-      expect(viewModel.promoCodeController.text, isEmpty);
-
-      expect(viewModel.isPromoCodeExpanded, isFalse);
+      expect(viewModel.promoCodeController.text, "INVALID");
+      expect(viewModel.promoCodeMessage, "Invalid referral code");
+      expect(viewModel.isPromoCodeExpanded, isTrue);
+      expect(viewModel.canRemoveSavedCode, isFalse);
       expect(viewModel.promoCodeFieldEnabled, isTrue);
     });
 
@@ -584,6 +584,23 @@ Future<void> main() async {
           expect(viewModel.canRemoveSavedCode, isFalse);
         });
       }
+
+      test("backspacing through the saved code dismisses it", () async {
+        when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+            .thenReturn("free");
+        when(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
+            .thenAnswer((_) async => true);
+        await viewModel.validatePromoCode("free", isReferral: true);
+        for (final String text in <String>["FRE", "FR", "F"]) {
+          viewModel.promoCodeController.text = text;
+        }
+        verifyNever(
+          mockLocalStorageService.remove(LocalStorageKeys.referralCode),
+        );
+        viewModel.promoCodeController.clear();
+        verify(mockLocalStorageService.remove(LocalStorageKeys.referralCode))
+            .called(1);
+      });
 
       test("clearing a mismatched code forgets only the original saved link",
           () async {

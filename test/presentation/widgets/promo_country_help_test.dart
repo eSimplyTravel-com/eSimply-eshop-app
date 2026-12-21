@@ -84,8 +84,9 @@ Future<void> main() async {
                     isExpanded: expanded,
                     guidance: mismatch
                         ? PromoCountryHelp(
-                            loadPlan:
-                                loadPlan ?? (_) => fail("Unexpected lookup"),
+                            coveredCountries: const <String>{"FRA", "USA"},
+                            loadPlan: loadPlan ??
+                                (_, __) => fail("Unexpected lookup"),
                             onSelected:
                                 onSelected ?? (_) => fail("Unexpected switch"),
                             countries: <CountryResponseModel>[
@@ -184,7 +185,7 @@ Future<void> main() async {
     await render(
       tester,
       onSelected: applied.add,
-      loadPlan: (CountryResponseModel country) async {
+      loadPlan: (CountryResponseModel country, _) async {
         expect(country, france);
         if (++attempts == 1) {
           return Resource<PromoPlan>.error("Please retry");
@@ -220,7 +221,7 @@ Future<void> main() async {
     int attempts = 0;
     await render(
       tester,
-      loadPlan: (_) {
+      loadPlan: (_, __) {
         attempts++;
         return pending.future;
       },

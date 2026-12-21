@@ -12,11 +12,13 @@ import "package:flutter/material.dart";
 
 typedef LoadPromoPlan = Future<Resource<PromoPlan>> Function(
   CountryResponseModel,
+  bool Function(),
 );
 
 class PromoCountryHelp extends StatelessWidget {
   const PromoCountryHelp({
     required this.countries,
+    required this.coveredCountries,
     required this.plan,
     required this.loadPlan,
     required this.onSelected,
@@ -24,6 +26,7 @@ class PromoCountryHelp extends StatelessWidget {
   });
 
   final List<CountryResponseModel> countries;
+  final Set<String> coveredCountries;
   final BundleResponseModel? plan;
   final LoadPromoPlan loadPlan;
   final ValueChanged<PromoPlan> onSelected;
@@ -38,9 +41,15 @@ class PromoCountryHelp extends StatelessWidget {
         name.isEmpty) {
       return LocaleKeys.promoCodeView_singleCountry.tr();
     }
-    final bool included = countries.any(
+    final bool included = coveredCountries.contains(code);
+    final bool selectable = countries.any(
       (CountryResponseModel item) => item.iso3Code?.toUpperCase() == code,
     );
+    if (included && !selectable) {
+      return LocaleKeys.promoCodeView_missingCountry.tr(
+        namedArgs: <String, String>{"country": name},
+      );
+    }
     if (included && matchesPromoPlan(plan!, code)) {
       return LocaleKeys.promoCodeView_otherPlan.tr();
     }
@@ -109,6 +118,7 @@ class PromoCountryHelp extends StatelessWidget {
     super.debugFillProperties(properties);
     properties
       ..add(IterableProperty<CountryResponseModel>("countries", countries))
+      ..add(IterableProperty<String>("coveredCountries", coveredCountries))
       ..add(DiagnosticsProperty<BundleResponseModel>("plan", plan))
       ..add(ObjectFlagProperty<LoadPromoPlan>.has("loadPlan", loadPlan))
       ..add(
@@ -157,7 +167,11 @@ class _CountrySheetState extends State<_CountrySheet> {
     });
     Resource<PromoPlan>? result;
     try {
-      result = await widget.loadPlan(country);
+      final ModalRoute<Object?>? route = ModalRoute.of(context);
+      result = await widget.loadPlan(
+        country,
+        () => mounted && (route?.isCurrent ?? false),
+      );
     } on Exception {
       // A transport failure can be retried without losing the search.
     }
@@ -166,6 +180,10 @@ class _CountrySheetState extends State<_CountrySheet> {
     }
     if (ModalRoute.of(context)?.isCurrent != true) {
       setState(() => _loading = null);
+      return;
+    }
+    if (result?.error?.details?["invalidSavedCode"] == true) {
+      Navigator.of(context).pop();
       return;
     }
     if (result?.resourceType == ResourceType.success && result?.data != null) {

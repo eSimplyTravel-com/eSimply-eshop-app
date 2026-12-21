@@ -243,6 +243,7 @@ class BundleDetailBottomSheetView extends StatelessWidget {
         guidance: viewModel.isPromoCodeExpanded && viewModel.promoCountries != null
             ? PromoCountryHelp(
                 countries: viewModel.promoCountries!,
+                coveredCountries: viewModel.coveredCountries,
                 plan: viewModel.bundle,
                 loadPlan: viewModel.loadPromoPlan,
                 onSelected: viewModel.applyPromoPlan,

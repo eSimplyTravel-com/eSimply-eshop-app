@@ -18,7 +18,7 @@ import "../../../locator_test.mocks.dart";
 
 /// Unit tests for VerifyOtpUseCase
 /// Tests the OTP verification functionality
-/// Note: This use case has side effects (saves user response, syncs language/currency, applies referral, adds device)
+/// Note: This use case has side effects (saves user response, syncs language/currency, adds device)
 /// These are tested by verifying the repository method calls
 Future<void> main() async {
   await TestEnvironmentSetup.initializeTestEnvironment();

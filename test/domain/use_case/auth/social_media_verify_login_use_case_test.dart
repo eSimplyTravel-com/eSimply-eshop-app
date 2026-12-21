@@ -19,7 +19,7 @@ import "../../../locator_test.mocks.dart";
 
 /// Unit tests for SocialMediaVerifyLoginUseCase
 /// Tests the social media login verification functionality
-/// Note: This use case has side effects (saves user response, syncs language/currency, applies referral, adds device)
+/// Note: This use case has side effects (saves user response, syncs language/currency, adds device)
 Future<void> main() async {
   await TestEnvironmentSetup.initializeTestEnvironment();
 

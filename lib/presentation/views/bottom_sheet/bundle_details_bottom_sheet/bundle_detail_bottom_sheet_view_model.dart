@@ -140,6 +140,10 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
   List<CountryResponseModel>? _promoCountries;
   List<CountryResponseModel>? get promoCountries => _promoCountries;
 
+  // Coverage is independent of which countries have usable catalog IDs.
+  Set<String> _coveredCountries = const <String>{};
+  Set<String> get coveredCountries => _coveredCountries;
+
   // The API supplies the offer's ISO3 list only after a plan mismatch.
   // Use the same names and search aliases as On Land, even with a partial cache.
   List<CountryResponseModel>? _resolvePromoCountries(GeneralError? error) {
@@ -149,6 +153,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     }
     final Set<String> allowed =
         codes.whereType<String>().where(RegExp(r"^[A-Z]{3}$").hasMatch).toSet();
+    _coveredCountries = allowed;
     if (allowed.isEmpty) {
       return null;
     }
@@ -324,9 +329,17 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
 
   void _onPromoCodeTextChanged() {
     if (promoCodeFieldEnabled && _promoCodeController.text != _lastPromoText) {
-      if (_promoCodeController.text.trim().isEmpty &&
-          _unappliedSavedCode != null) {
+      // Backspace can clear the original one character at a time. Once the
+      // customer types a replacement, clearing that draft must leave the link alone.
+      final String previous = _lastPromoText.trim().toUpperCase();
+      final String current = _promoCodeController.text.trim().toUpperCase();
+      _erasingSavedCode = _unappliedSavedCode != null &&
+          (previous == _unappliedSavedCode || _erasingSavedCode) &&
+          previous.startsWith(current) &&
+          current.length < previous.length;
+      if (_erasingSavedCode && current.isEmpty) {
         _forgetSavedCode();
+        _erasingSavedCode = false;
       }
       _promoRevision++;
       _promoCountries = null;
@@ -337,6 +350,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     notifyListeners();
   }
 
+  bool _erasingSavedCode = false;
   String _lastPromoText = "";
   int _promoRevision = 0;
 
@@ -789,17 +803,40 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     return bundleExists;
   }
 
-  // Loading must not mutate checkout. The picker may close during either request.
+  void _showInvalidCode(String code, String? message) {
+    if (_unappliedSavedCode == code) {
+      _forgetSavedCode();
+    }
+    _promoRevision++;
+    _promoCountries = null;
+    isPromoCodeExpanded = true;
+    updatePromoCodeView(
+      message: (message?.trim().isNotEmpty ?? false)
+          ? message!
+          : LocaleKeys.promoCodeView_validationError.tr(),
+      isEnabled: true,
+      fieldColor: Colors.red,
+    );
+  }
+
+  // Only the active picker may report an expired code or request another
+  // validation. The selected plan changes only after the picker returns.
   Future<Resource<PromoPlan>> loadPromoPlan(
-    CountryResponseModel country,
-  ) async {
+    CountryResponseModel country, [
+    bool Function()? isCurrent,
+  ]) async {
     final String code = _promoCodeController.text.trim().toUpperCase();
     final String? iso3 = country.iso3Code?.toUpperCase();
     final String? id = country.id;
     final int revision = _promoRevision;
     final Resource<PromoPlan> unavailable =
         Resource<PromoPlan>.error(LocaleKeys.promoCodeView_planError.tr());
-    if (_promoCountries?.contains(country) != true ||
+    bool stillCurrent() =>
+        !disposed &&
+        revision == _promoRevision &&
+        (_promoCountries?.contains(country) ?? false) &&
+        (isCurrent?.call() ?? true);
+    if (!stillCurrent() ||
         code.isEmpty ||
         iso3 == null ||
         id == null ||
@@ -811,7 +848,9 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
         await GetBundlesByCountriesUseCase(locator()).execute(
       GetBundlesByCountriesParams(countryCodes: id, promoCandidates: true),
     );
-    if (plans.resourceType != ResourceType.success || plans.data == null) {
+    if (!stillCurrent() ||
+        plans.resourceType != ResourceType.success ||
+        plans.data == null) {
       return unavailable;
     }
 
@@ -825,9 +864,7 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
           !tried.add(original.bundleCode!)) {
         continue;
       }
-      if (disposed ||
-          revision != _promoRevision ||
-          _promoCountries?.contains(country) != true) {
+      if (!stillCurrent()) {
         return unavailable;
       }
       final Resource<BundleResponseModel?> result =
@@ -837,13 +874,21 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
           bundleCode: original.bundleCode!,
         ),
       );
+      if (!stillCurrent()) {
+        return unavailable;
+      }
       if (result.resourceType != ResourceType.success) {
         final GeneralError? error = result.error;
+        if (error?.errorCode == 400 &&
+            error?.details?["invalidSavedCode"] == true) {
+          _showInvalidCode(code, result.message);
+          return Resource<PromoPlan>.error(promoCodeMessage, error: error);
+        }
         // Never repeat an account rejection or a transport error for each plan.
         final Object? allowed = error?.details?["free1gbCountries"];
         if (error?.errorCode == 400 &&
-            allowed is List &&
-            allowed.contains(iso3)) {
+            (error?.details?["bundleUnavailable"] == true ||
+                (allowed is List && allowed.contains(iso3)))) {
           continue;
         }
         if (error?.errorCode == 400 && (result.message?.isNotEmpty ?? false)) {
@@ -918,7 +963,8 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
       final String? appliedCode = _promoCode;
       _promoRevision++;
       _promoCode = null;
-      if (bundle?.price != tempBundle?.price) {
+      if (bundle?.price != tempBundle?.price ||
+          bundle?.currencyCode != tempBundle?.currencyCode) {
         _isSupplyConsentChecked = false;
       }
       bundle = tempBundle;
@@ -974,11 +1020,18 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
       await handleResponse(
         response,
         onSuccess: (Resource<BundleResponseModel?> result) async {
+          final bool reviewPrice = (price! > (requested?.price ?? 0)) ||
+              requested?.currencyCode != validated?.currencyCode;
+          if (reviewPrice) {
+            _isSupplyConsentChecked = false;
+          }
           bundle = result.data;
           _promoCode = normalizedCode;
           _unappliedSavedCode = null;
           updatePromoCodeView(
-            message: result.message ?? "",
+            message: reviewPrice
+                ? LocaleKeys.promoCodeView_reviewPrice.tr()
+                : result.message ?? "",
             isEnabled: false,
             fieldColor: Colors.green,
           );
@@ -989,10 +1042,9 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
               result.error?.details?["free1gbCountries"] is List;
           // A timeout, pending claim or failed capacity check can also be a
           // 400. Only discard a saved code the API explicitly invalidated.
-          if (_unappliedSavedCode == normalizedCode &&
-              result.error?.errorCode == 400 &&
+          if (result.error?.errorCode == 400 &&
               result.error?.details?["invalidSavedCode"] == true) {
-            _dismissSavedCode();
+            _showInvalidCode(normalizedCode, result.message);
             return;
           }
           _promoCountries = _resolvePromoCountries(result.error);

@@ -10,6 +10,8 @@ import "package:esim_open_source/domain/repository/services/analytics_service.da
 import "package:esim_open_source/domain/repository/services/device_info_service.dart";
 import "package:esim_open_source/domain/repository/services/local_storage_service.dart";
 import "package:esim_open_source/domain/repository/services/secure_storage_service.dart";
+import "package:esim_open_source/domain/use_case/auth/social_media_verify_login_use_case.dart";
+import "package:esim_open_source/domain/use_case/auth/verify_otp_use_case.dart";
 import "package:esim_open_source/domain/util/resource.dart";
 import "package:esim_open_source/presentation/enums/login_type.dart";
 import "package:esim_open_source/presentation/enums/view_state.dart";
@@ -91,7 +93,7 @@ Future<void> main() async {
       ),
     );
 
-    // Stubs for verifyOtp success chain (saveUserResponse, addDevice, referral)
+    // Stubs for verifyOtp success chain (saveUserResponse, addDevice)
     when(mockUserAuthenticationService.saveUserResponse(any))
         .thenAnswer((_) async => Future<void>.value());
     when(mockSecureStorageService.getString(SecureStorageKeys.deviceID))
@@ -128,6 +130,45 @@ Future<void> main() async {
 
     viewModel = VerifyLoginViewModel(email: "test@example.com");
   });
+
+  for (final bool social in <bool>[false, true]) {
+    test("sign-in leaves saved codes for checkout (social $social)", () async {
+      when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+          .thenReturn("FREE");
+      final Resource<AuthResponseModel> success =
+          Resource<AuthResponseModel>.success(
+        AuthResponseModel(accessToken: "access", refreshToken: "refresh"),
+        message: null,
+      );
+      if (social) {
+        when(mockApiAuthRepository.updateUserInfo(request: anyNamed("request")))
+            .thenAnswer((_) async => success);
+        await SocialMediaVerifyLoginUseCase(mockApiAuthRepository).execute(
+          SocialMediaVerifyLoginParams(
+            accessToken: "access",
+            refreshToken: "refresh",
+          ),
+        );
+      } else {
+        when(
+          mockApiAuthRepository.verifyOtp(
+            email: "test@example.com",
+            pinCode: "123456",
+          ),
+        ).thenAnswer((_) async => success);
+        await VerifyOtpUseCase(mockApiAuthRepository).execute(
+          VerifyOtpParams(email: "test@example.com", pinCode: "123456"),
+        );
+      }
+      verifyNever(
+        locator<ApiPromotionRepository>()
+            .applyReferralCode(referralCode: "FREE"),
+      );
+      verifyNever(
+        mockLocalStorageService.remove(LocalStorageKeys.referralCode),
+      );
+    });
+  }
 
   tearDown(() async {
     await tearDownTest();

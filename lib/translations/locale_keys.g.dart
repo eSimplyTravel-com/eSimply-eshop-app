@@ -272,6 +272,9 @@ abstract class  LocaleKeys {
   static const promoCodeView_singleCountry = 'promoCodeView_singleCountry';
   static const promoCodeView_seeCountries = 'promoCodeView_seeCountries';
   static const promoCodeView_countriesTitle = 'promoCodeView_countriesTitle';
+  static const promoCodeView_chooseCountry = 'promoCodeView_chooseCountry';
+  static const promoCodeView_freeApplied = 'promoCodeView_freeApplied';
+  static const promoCodeView_planError = 'promoCodeView_planError';
   static const promoCodeView_noMatches = 'promoCodeView_noMatches';
   static const promoCodeView_titleText = 'promoCodeView_titleText';
   static const promoCodeView_buttonText = 'promoCodeView_buttonText';

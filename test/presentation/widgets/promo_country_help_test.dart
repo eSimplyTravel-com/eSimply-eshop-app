@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:convert";
 import "dart:io";
 
@@ -5,6 +6,8 @@ import "package:easy_localization/easy_localization.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_category_response_model.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_response_model.dart";
 import "package:esim_open_source/domain/data/response/bundles/country_response_model.dart";
+import "package:esim_open_source/domain/util/resource.dart";
+import "package:esim_open_source/presentation/models/promo_plan.dart";
 import "package:esim_open_source/presentation/theme/theme_setup.dart";
 import "package:esim_open_source/presentation/widgets/apply_promo_code_view.dart";
 import "package:esim_open_source/presentation/widgets/promo_country_help.dart";
@@ -38,6 +41,8 @@ Future<void> main() async {
     CountryResponseModel? selected,
     bool expanded = true,
     bool mismatch = true,
+    LoadPromoPlan? loadPlan,
+    ValueChanged<PromoPlan>? onSelected,
   }) async {
     tester.view.physicalSize = const Size(340, 640);
     tester.view.devicePixelRatio = 1;
@@ -74,6 +79,10 @@ Future<void> main() async {
                     isExpanded: expanded,
                     guidance: mismatch
                         ? PromoCountryHelp(
+                            loadPlan:
+                                loadPlan ?? (_) => fail("Unexpected lookup"),
+                            onSelected:
+                                onSelected ?? (_) => fail("Unexpected switch"),
                             countries: <CountryResponseModel>[
                               france,
                               for (int i = 0; i < 27; i++)
@@ -131,6 +140,75 @@ Future<void> main() async {
       (WidgetTester tester) async {
     await render(tester);
     expect(find.textContaining("single eligible country"), findsOneWidget);
+  });
+
+  final PromoPlan selection = (
+    country: france,
+    original: BundleResponseModel(price: 4),
+    discounted: BundleResponseModel(price: 0),
+    code: "TEST",
+  );
+
+  testWidgets("selecting a search result retries in place and switches once",
+      (WidgetTester tester) async {
+    int attempts = 0;
+    final List<PromoPlan> applied = <PromoPlan>[];
+    await render(
+      tester,
+      onSelected: applied.add,
+      loadPlan: (CountryResponseModel country) async {
+        expect(country, france);
+        if (++attempts == 1) {
+          return Resource<PromoPlan>.error("Please retry");
+        }
+        return Resource<PromoPlan>.success(selection, message: null);
+      },
+    );
+    await tester.tap(find.text(LocaleKeys.promoCodeView_seeCountries.tr()));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(BottomSheet),
+        matching: find.byType(TextField),
+      ),
+      "fra",
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("France"));
+    await tester.pumpAndSettle();
+    expect(find.text("Please retry"), findsOneWidget);
+    expect(find.text("fra"), findsOneWidget);
+    expect(applied, isEmpty);
+    await tester.tap(find.text("France"));
+    await tester.pumpAndSettle();
+    expect(applied, <PromoPlan>[selection]);
+    expect(find.byType(BottomSheet), findsNothing);
+  });
+
+  testWidgets("repeat taps are ignored and closing cancels a pending switch",
+      (WidgetTester tester) async {
+    final Completer<Resource<PromoPlan>> pending =
+        Completer<Resource<PromoPlan>>();
+    int attempts = 0;
+    await render(
+      tester,
+      loadPlan: (_) {
+        attempts++;
+        return pending.future;
+      },
+    );
+    await tester.tap(find.text(LocaleKeys.promoCodeView_seeCountries.tr()));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("France"));
+    await tester.tap(find.text("France"));
+    await tester.pump();
+    expect(attempts, 1);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    await tester.tap(find.byType(CloseButton));
+    pending.complete(Resource<PromoPlan>.success(selection, message: null));
+    await tester.pumpAndSettle();
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(find.text("TEST"), findsOneWidget);
   });
 
   for (final String language in <String>["en", "fr", "ar"]) {

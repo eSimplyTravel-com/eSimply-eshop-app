@@ -78,6 +78,7 @@ class BundleDetailBottomSheetView extends StatelessWidget {
                   ),
                   Expanded(
                     child: SingleChildScrollView(
+                      key: ValueKey<String?>(viewModel.bundle?.bundleCode),
                       child: Column(
                         children: <Widget>[
                           _buildBundleHeader(viewModel.bundle),
@@ -229,6 +230,8 @@ class BundleDetailBottomSheetView extends StatelessWidget {
             ? PromoCountryHelp(
                 countries: viewModel.promoCountries!,
                 plan: viewModel.bundle,
+                loadPlan: viewModel.loadPromoPlan,
+                onSelected: viewModel.applyPromoPlan,
               )
             : null,
         expandedCallBack: viewModel.expandedCallBack,

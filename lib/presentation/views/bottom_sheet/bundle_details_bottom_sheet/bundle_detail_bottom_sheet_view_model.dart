@@ -16,6 +16,7 @@ import "package:esim_open_source/domain/repository/services/local_storage_servic
 import "package:esim_open_source/domain/repository/services/payment_service.dart";
 import "package:esim_open_source/domain/use_case/auth/tmp_login_use_case.dart";
 import "package:esim_open_source/domain/use_case/base_use_case.dart";
+import "package:esim_open_source/domain/use_case/bundles/get_bundles_by_countries_use_case.dart";
 import "package:esim_open_source/domain/use_case/promotion/validate_promo_code_use_case.dart";
 import "package:esim_open_source/domain/use_case/user/assign_user_bundle_use_case.dart";
 import "package:esim_open_source/domain/use_case/user/get_bundle_exists_use_case.dart";
@@ -29,6 +30,7 @@ import "package:esim_open_source/presentation/enums/view_state.dart";
 import "package:esim_open_source/presentation/extensions/helper_extensions.dart";
 import "package:esim_open_source/presentation/extensions/navigation_service_extensions.dart";
 import "package:esim_open_source/presentation/models/payment_request_params.dart";
+import "package:esim_open_source/presentation/models/promo_plan.dart";
 import "package:esim_open_source/presentation/setup_bottom_sheet_ui.dart";
 import "package:esim_open_source/presentation/shared/action_helpers.dart";
 import "package:esim_open_source/presentation/shared/in_app_redirection_heper.dart";
@@ -156,7 +158,10 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
         if (country.country?.isNotEmpty ?? false)
           country.iso3Code?.toUpperCase() ?? "": country,
     };
-    return allowed
+    final String? current = bundle?.bundleCategory?.type == "COUNTRY"
+        ? bundle?.countries?.singleOrNull?.iso3Code?.toUpperCase()
+        : null;
+    final List<CountryResponseModel> resolved = allowed
         .map(
           (String code) =>
               catalog[code] ??
@@ -167,6 +172,14 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
         (CountryResponseModel a, CountryResponseModel b) =>
             a.country!.compareTo(b.country!),
       );
+    // For a size mismatch, put the customer's own destination within reach.
+    final int index = resolved.indexWhere(
+      (CountryResponseModel c) => c.iso3Code?.toUpperCase() == current,
+    );
+    if (index > 0) {
+      resolved.insert(0, resolved.removeAt(index));
+    }
+    return resolved;
   }
 
   IconData get promoCodeFieldIcon {
@@ -725,6 +738,95 @@ class BundleDetailBottomSheetViewModel extends BaseModel {
     );
     setViewState(ViewState.idle);
     return bundleExists;
+  }
+
+  // Loading must not mutate checkout. The picker may close during either request.
+  Future<Resource<PromoPlan>> loadPromoPlan(
+    CountryResponseModel country,
+  ) async {
+    final String code = _promoCodeController.text.trim().toUpperCase();
+    final String? iso3 = country.iso3Code?.toUpperCase();
+    final String? id = country.id ??
+        countries
+            ?.where(
+              (CountryResponseModel c) => c.iso3Code?.toUpperCase() == iso3,
+            )
+            .firstOrNull
+            ?.id;
+    final Resource<PromoPlan> unavailable =
+        Resource<PromoPlan>.error(LocaleKeys.promoCodeView_planError.tr());
+    if (_promoCountries?.contains(country) != true ||
+        code.isEmpty ||
+        iso3 == null ||
+        id == null ||
+        id.isEmpty) {
+      return unavailable;
+    }
+
+    final Resource<List<BundleResponseModel>> plans =
+        await GetBundlesByCountriesUseCase(locator()).execute(
+      GetBundlesByCountriesParams(countryCodes: id),
+    );
+    final BundleResponseModel? original = plans.data
+        ?.where((BundleResponseModel plan) => matchesPromoPlan(plan, iso3))
+        .firstOrNull;
+    if (plans.resourceType != ResourceType.success || original == null) {
+      return unavailable;
+    }
+    final Resource<BundleResponseModel?> result =
+        await validatePromoCodeUseCase.execute(
+      ValidatePromoCodeUseCaseParams(
+        promoCode: code,
+        bundleCode: original.bundleCode!,
+      ),
+    );
+    final BundleResponseModel? discounted = result.data;
+    if (result.resourceType != ResourceType.success) {
+      if (result.error?.errorCode == 400 &&
+          (result.message?.isNotEmpty ?? false)) {
+        return Resource<PromoPlan>.error(result.message!);
+      }
+      return unavailable;
+    }
+    if (discounted == null ||
+        discounted.price != 0 ||
+        discounted.bundleCode != original.bundleCode ||
+        !matchesPromoPlan(discounted, iso3)) {
+      return unavailable;
+    }
+    return Resource<PromoPlan>.success(
+      (
+        country: country,
+        original: original,
+        discounted: discounted,
+        code: code,
+      ),
+      message: null,
+    );
+  }
+
+  void applyPromoPlan(PromoPlan selection) {
+    if (_promoCountries?.contains(selection.country) != true ||
+        _promoCodeController.text.trim().toUpperCase() != selection.code) {
+      return;
+    }
+    region = null;
+    countriesList = <CountriesRequestModel>[
+      CountriesRequestModel(
+        isoCode: selection.country.iso3Code,
+        countryName: selection.country.country,
+      ),
+    ];
+    tempBundle = selection.original;
+    bundle = selection.discounted;
+    _isSupplyConsentChecked = false;
+    _promoCode = selection.code;
+    _promoCountries = null;
+    updatePromoCodeView(
+      message: LocaleKeys.promoCodeView_freeApplied.tr(),
+      isEnabled: false,
+      fieldColor: Colors.green,
+    );
   }
 
   Future<void> validatePromoCode(

@@ -3,10 +3,12 @@ import "package:esim_open_source/data/remote/responses/base_response_model_dto.d
 import "package:esim_open_source/domain/data/request/related_search.dart";
 import "package:esim_open_source/domain/data/response/auth/auth_response_model.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_assign_response_model.dart";
+import "package:esim_open_source/domain/data/response/bundles/bundle_category_response_model.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_exists_response.dart";
 import "package:esim_open_source/domain/data/response/bundles/bundle_response_model.dart";
 import "package:esim_open_source/domain/data/response/bundles/country_response_model.dart";
 import "package:esim_open_source/domain/repository/api_auth_repository.dart";
+import "package:esim_open_source/domain/repository/api_bundles_repository.dart";
 import "package:esim_open_source/domain/repository/api_promotion_repository.dart";
 import "package:esim_open_source/domain/repository/api_user_repository.dart";
 import "package:esim_open_source/domain/repository/services/app_configuration_service.dart";
@@ -15,6 +17,7 @@ import "package:esim_open_source/domain/repository/services/payment_service.dart
 import "package:esim_open_source/domain/util/resource.dart";
 import "package:esim_open_source/presentation/enums/login_type.dart";
 import "package:esim_open_source/presentation/enums/payment_type.dart";
+import "package:esim_open_source/presentation/models/promo_plan.dart";
 import "package:esim_open_source/presentation/reactive_service/bundles_data_service.dart";
 import "package:esim_open_source/presentation/reactive_service/user_authentication_service.dart";
 import "package:esim_open_source/presentation/setup_bottom_sheet_ui.dart";
@@ -372,6 +375,180 @@ Future<void> main() async {
           ),
         ).called(1);
       }
+    });
+
+    group("select a country for the free 1 GB code", () {
+      final CountryResponseModel france = CountryResponseModel(
+        id: "tag-fr",
+        country: "France",
+        iso3Code: "FRA",
+      );
+      final BundleResponseModel initial =
+          BundleResponseModel(bundleCode: "EU", price: 10);
+      BundleResponseModel plan({
+        double price = 3,
+        String size = "1 GB",
+        String type = "COUNTRY",
+        String code = "FR1",
+        bool unlimited = false,
+        CountryResponseModel? destination,
+      }) =>
+          BundleResponseModel(
+            bundleCode: code,
+            price: price,
+            gprsLimitDisplay: size,
+            unlimited: unlimited,
+            countCountries: 1,
+            countries: <CountryResponseModel>[destination ?? france],
+            bundleCategory: BundleCategoryResponseModel(type: type),
+          );
+      void catalog(List<BundleResponseModel> plans) {
+        when(
+          locator<ApiBundlesRepository>()
+              .getBundlesByCountries(countryCodes: "tag-fr"),
+        ).thenAnswer(
+          (_) async => Resource<List<BundleResponseModel>>.success(
+            plans,
+            message: null,
+          ),
+        );
+      }
+
+      void validation(Resource<BundleResponseModel?> result) {
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "FR1",
+          ),
+        ).thenAnswer((_) async => result);
+      }
+
+      setUp(() async {
+        when(mockLocalStorageService.getString(LocalStorageKeys.referralCode))
+            .thenReturn("");
+        when(locator<BundlesDataService>().countries)
+            .thenReturn(<CountryResponseModel>[france]);
+        when(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "EU",
+          ),
+        ).thenAnswer(
+          (_) async => Resource<BundleResponseModel?>.error(
+            "Wrong plan",
+            error: GeneralError(
+              message: "Wrong plan",
+              details: <String, dynamic>{
+                "free1gbCountries": <String>["BEL", "FRA"],
+              },
+            ),
+          ),
+        );
+        viewModel
+          ..bundle = initial
+          ..tempBundle = initial
+          ..region = RegionRequestModel(regionName: "Europe")
+          ..onViewModelReady()
+          ..updateSupplyConsentSelection();
+        viewModel.promoCodeController.text = " free ";
+        await viewModel.validatePromoCode(" free ");
+        catalog(<BundleResponseModel>[plan()]);
+        validation(
+          Resource<BundleResponseModel?>.success(
+            plan(price: 0),
+            message: "Applied",
+          ),
+        );
+      });
+
+      test("switch only after selection and restore the new price on removal",
+          () async {
+        final BundleResponseModel original = plan(size: "1024 MB");
+        catalog(<BundleResponseModel>[
+          plan(type: "REGION", code: "EU1"),
+          plan(size: "10 GB", code: "FR10"),
+          plan(unlimited: true, code: "UNL"),
+          plan(destination: CountryResponseModel(iso3Code: "ITA"), code: "IT1"),
+          original,
+        ]);
+        final Resource<PromoPlan> result =
+            await viewModel.loadPromoPlan(france);
+        expect(viewModel.bundle, initial);
+        expect(viewModel.isSupplyConsentChecked, isTrue);
+        viewModel.applyPromoPlan(result.data!);
+        expect(viewModel.bundle?.bundleCode, "FR1");
+        expect(viewModel.bundle?.price, 0);
+        expect(viewModel.region, isNull);
+        expect(viewModel.countriesList?.single.isoCode, "FRA");
+        expect(viewModel.promoCountries, isNull);
+        expect(viewModel.promoCodeFieldEnabled, isFalse);
+        expect(viewModel.promoCodeMessage, isNotEmpty);
+        expect(viewModel.isPurchaseButtonEnabled, isFalse);
+        await viewModel.validatePromoCode(" free ");
+        expect(viewModel.bundle, original);
+        expect(viewModel.promoCodeController.text, isEmpty);
+        expect(viewModel.promoCodeFieldEnabled, isTrue);
+      });
+
+      test("a size mismatch puts the selected country first", () async {
+        expect(viewModel.promoCountries?.first.iso3Code, "BEL");
+        viewModel
+          ..bundle = plan(code: "EU", size: "3 GB")
+          ..tempBundle = viewModel.bundle;
+        await viewModel.validatePromoCode(" free ");
+        expect(viewModel.promoCountries?.first, france);
+      });
+
+      test("an unavailable plan leaves checkout intact and allows retry",
+          () async {
+        catalog(<BundleResponseModel>[plan(size: "100 MB")]);
+        expect((await viewModel.loadPromoPlan(france)).data, isNull);
+        verifyNever(
+          mockApiPromotionRepository.validatePromoCode(
+            promoCode: "FREE",
+            bundleCode: "FR1",
+          ),
+        );
+        expect(viewModel.bundle, initial);
+        expect(viewModel.promoCountries, contains(france));
+        catalog(<BundleResponseModel>[plan(size: "1,0 GB")]);
+        expect((await viewModel.loadPromoPlan(france)).data, isNotNull);
+      });
+
+      test("a rejected, paid or substituted plan cannot replace checkout",
+          () async {
+        validation(
+          Resource<BundleResponseModel?>.error(
+            "Already used",
+            error: GeneralError(message: "Already used", errorCode: 400),
+          ),
+        );
+        final Resource<PromoPlan> rejected =
+            await viewModel.loadPromoPlan(france);
+        expect(rejected.message, "Already used");
+        expect(rejected.data, isNull);
+        for (final BundleResponseModel unsafe in <BundleResponseModel>[
+          plan(price: 1),
+          plan(price: 0, code: "OTHER"),
+          plan(price: 0, destination: CountryResponseModel(iso3Code: "ITA")),
+        ]) {
+          validation(
+            Resource<BundleResponseModel?>.success(unsafe, message: null),
+          );
+          expect((await viewModel.loadPromoPlan(france)).data, isNull);
+        }
+        expect(viewModel.bundle, initial);
+        expect(viewModel.promoCodeFieldEnabled, isTrue);
+      });
+
+      test("editing a code invalidates a pending selection", () async {
+        final Resource<PromoPlan> result =
+            await viewModel.loadPromoPlan(france);
+        viewModel.promoCodeController.text = "NEW";
+        viewModel.applyPromoPlan(result.data!);
+        expect(viewModel.bundle, initial);
+        expect(viewModel.promoCodeFieldEnabled, isTrue);
+      });
     });
 
     test("a plan mismatch uses the returned countries until the code changes",
